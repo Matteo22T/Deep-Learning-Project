@@ -9,17 +9,19 @@ a partire da pazienti reali:
   possibile, la proporzione dei 3 stati clinici `(OS=0, PFS=0)`, `(OS=1, PFS=0)` e
   `(OS=1, PFS=1)`.
 - Prevenzione del leakage: tutti i timepoint dello stesso paziente finiscono nello stesso
-  fold; un paziente sintetico non può essere usato se uno dei suoi genitori (Host A o
-  Donor B) si trova nel fold di validazione.
-- Selezione dei sintetici: supporta quote annidate (es. da 0% a 200%) in modo controllato
-  e riproducibile.
+  fold; un paziente sintetico può essere usato in un fold solo se entrambi i suoi genitori
+  (Host A e Donor B) appartengono al training del fold (mai in validazione interna o esterna).
+- Selezione dei sintetici: supporta sia l'intero pool eleggibile (`eligible_synthetic_ids`)
+  per la Fase 1 dell'autoencoder, sia quote annidate riproducibili.
 
 Struttura generale:
 1. `build_clinical_strata()`: assegna lo strato clinico a ogni paziente reale unico.
 2. `generate_patient_folds()`: genera i fold esterni e i pool sintetici eleggibili.
-3. `get_eligible_synthetic_ids()`: filtra i sintetici escludendo quelli con genitori in val.
+3. `get_eligible_synthetic_ids()` e `get_synthetic_ids_within_train_patients()`:
+   filtrano i sintetici prevenendo il leakage sui genitori Host A e Donor B.
 4. `select_nested_synthetic_quotas()`: estrae sottoinsiemi annidati di sintetici per quota.
-5. `generate_inner_patient_splits()`: genera i fold interni dentro un training fold esterno.
+5. `generate_inner_patient_splits()`: genera i fold interni dentro un training fold esterno,
+   calcolando opzionalmente i sintetici eleggibili anche per ciascun fold interno.
 """
 
 from __future__ import annotations
@@ -81,6 +83,8 @@ class InnerFoldSplit:
     val_real_timepoint_ids: tuple[str, ...]
     val_strata_counts: dict[str, int]
     used_stratified_split: bool
+    # ID sintetici con entrambi i genitori (Host A e Donor B) nel training interno
+    eligible_synthetic_ids: tuple[str, ...] = ()
 
 
 def build_clinical_strata(df_real: pd.DataFrame) -> pd.Series:
@@ -94,26 +98,21 @@ def build_clinical_strata(df_real: pd.DataFrame) -> pd.Series:
     if missing:
         raise ValueError(f"Missing required columns in real dataset: {sorted(missing)}")
 
-    # Copia per evitare di modificare il DataFrame originale
     work = df_real.copy()
-    # Estrae l'ID base del paziente rimuovendo il suffisso del timepoint
     work["base_patient_id"] = (
         work["patient_id"].astype(str).apply(extract_real_patient_id)
     )
 
     strata_map: dict[str, int] = {}
-    # Raggruppa tutte le righe appartenenti allo stesso paziente unico
     for base_id, grp in work.groupby("base_patient_id", sort=True):
         os_vals = grp["OS_1y"].unique()
         pfs_vals = grp["PFS_1y"].unique()
-        # Verifica che tutti i timepoint/sequenze del paziente abbiano le stesse etichette
         if len(os_vals) != 1 or len(pfs_vals) != 1:
             raise ValueError(
                 f"Inconsistent OS_1y/PFS_1y labels within real patient {base_id}."
             )
         pair = (int(os_vals[0]), int(pfs_vals[0]))
         base_id_str = str(base_id)
-        # Assegna l'indice di strato in base alla coppia (OS_1y, PFS_1y)
         if pair == (0, 0):
             strata_map[base_id_str] = 0
         elif pair == (1, 0):
@@ -139,16 +138,37 @@ def get_eligible_synthetic_ids(
     if "patient_id" not in df_synth.columns:
         raise ValueError("Synthetic DataFrame must contain a 'patient_id' column.")
 
-    # Insieme immutabile degli ID dei pazienti in validazione
     val_set = frozenset(str(pid) for pid in val_patient_ids)
-    # ID sintetici unici ordinati per garantire riproducibilità
     unique_synth_ids = sorted(df_synth["patient_id"].astype(str).unique())
 
     eligible: list[str] = []
     for synth_id in unique_synth_ids:
-        # Recupera entrambi i genitori reali e verifica che nessuno sia in validazione
         host_id, donor_id = get_synthetic_parents(synth_id)
         if host_id not in val_set and donor_id not in val_set:
+            eligible.append(synth_id)
+
+    return eligible
+
+
+def get_synthetic_ids_within_train_patients(
+    df_synth: pd.DataFrame,
+    train_patient_ids: set[str] | frozenset[str] | Sequence[str],
+) -> list[str]:
+    """Filtra gli ID sintetici tenendo solo quelli con ENTRAMBI i genitori in `train_patient_ids`.
+
+    Più restrittiva rispetto all'esclusione della sola validazione: nei fold interni
+    garantisce automaticamente l'assenza di genitori sia in `inner_val` sia in `outer_val`.
+    """
+    if "patient_id" not in df_synth.columns:
+        raise ValueError("Synthetic DataFrame must contain a 'patient_id' column.")
+
+    train_set = frozenset(str(pid) for pid in train_patient_ids)
+    unique_synth_ids = sorted(df_synth["patient_id"].astype(str).unique())
+
+    eligible: list[str] = []
+    for synth_id in unique_synth_ids:
+        host_id, donor_id = get_synthetic_parents(synth_id)
+        if host_id in train_set and donor_id in train_set:
             eligible.append(synth_id)
 
     return eligible
@@ -170,7 +190,6 @@ def select_nested_synthetic_quotas(
     if n_real_train_patients <= 0:
         raise ValueError("n_real_train_patients must be positive.")
 
-    # Rimuove eventuali duplicati preservando l'ordine e normalizza i rapporti a float
     unique_eligible = list(dict.fromkeys(str(sid) for sid in eligible_synth_ids))
     normalized_ratios = [float(r) for r in ratios]
     for r in normalized_ratios:
@@ -178,7 +197,6 @@ def select_nested_synthetic_quotas(
             raise ValueError(f"Synthetic ratio cannot be negative: {r}")
 
     quotas_by_ratio: dict[float, int] = {}
-    # Calcola il numero intero esatto di sintetici richiesto per ciascun rapporto
     for r in normalized_ratios:
         raw_count = r * n_real_train_patients
         rounded_count = round(raw_count)
@@ -188,7 +206,6 @@ def select_nested_synthetic_quotas(
             )
         quotas_by_ratio[r] = rounded_count
 
-    # Verifica che il pool eleggibile basti a coprire la quota massima richiesta
     max_needed = max(quotas_by_ratio.values(), default=0)
     if len(unique_eligible) < max_needed:
         raise ValueError(
@@ -196,7 +213,6 @@ def select_nested_synthetic_quotas(
             f"max quota, but only {len(unique_eligible)} are eligible."
         )
 
-    # Generatore pseudo-casuale deterministico per la permutazione del pool
     rng = np.random.default_rng(random_state)
     if max_needed > 0:
         perm_indices = rng.permutation(len(unique_eligible))[:max_needed]
@@ -205,7 +221,6 @@ def select_nested_synthetic_quotas(
         nested_pool = []
 
     selected: dict[float, tuple[str, ...]] = {}
-    # Per ogni rapporto prende i primi k ID dal pool permutato (sottoinsiemi annidati)
     for r in normalized_ratios:
         k = quotas_by_ratio[r]
         selected[r] = tuple(nested_pool[:k])
@@ -234,12 +249,10 @@ def generate_patient_folds(
     fold_seed_stride = int(getattr(config.splitting, "fold_seed_stride", 1))
     quota_integer_tol = float(getattr(config.splitting, "quota_integer_tol", 1e-9))
 
-    # Costruisce gli strati clinici per i pazienti reali unici
     strata_series = build_clinical_strata(df_real).sort_index()
     unique_patients = np.array(list(strata_series.index), dtype=str)
     y_strata = strata_series.to_numpy(dtype=int)
 
-    # Lo strato (OS=1, PFS=0) è raro (2 pazienti su 50): registra un warning se < n_splits
     rare_count = int((y_strata == 1).sum())
     if rare_count < n_splits:
         logger.warning(
@@ -250,7 +263,6 @@ def generate_patient_folds(
             n_splits,
         )
 
-    # Aggiunge base_patient_id per raggruppare correttamente i timepoint di ogni paziente
     work_real = df_real.copy()
     work_real["base_patient_id"] = (
         work_real["patient_id"].astype(str).apply(extract_real_patient_id)
@@ -259,7 +271,6 @@ def generate_patient_folds(
     skf = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=random_state)
     folds: list[FoldSplit] = []
 
-    # Divide i pazienti unici (non le singole righe) per evitare leakage longitudinale
     for fold_idx, (train_idx, val_idx) in enumerate(
         skf.split(unique_patients, y_strata)
     ):
@@ -267,7 +278,6 @@ def generate_patient_folds(
         val_pids = tuple(sorted(unique_patients[val_idx].tolist()))
         val_set = set(val_pids)
 
-        # Recupera gli ID dei timepoint appartenenti ai pazienti di train e validazione
         train_tp_ids = tuple(
             sorted(
                 work_real.loc[
@@ -287,7 +297,6 @@ def generate_patient_folds(
             )
         )
 
-        # Conteggio degli strati clinici nel fold di validazione
         val_strata = y_strata[val_idx]
         strata_counts = {
             STRATUM_TO_STATE_LABEL[0]: int((val_strata == 0).sum()),
@@ -295,12 +304,10 @@ def generate_patient_folds(
             STRATUM_TO_STATE_LABEL[2]: int((val_strata == 2).sum()),
         }
 
-        # Filtra e campiona i sintetici eleggibili se df_synth è presente
         eligible_ids: list[str]
         sampled_by_ratio: dict[float, tuple[str, ...]]
         if df_synth is not None:
             eligible_ids = get_eligible_synthetic_ids(df_synth, val_set)
-            # Incrementa random_state con fold_idx per permutazioni diverse ma deterministiche
             sampled_by_ratio = select_nested_synthetic_quotas(
                 eligible_synth_ids=eligible_ids,
                 n_real_train_patients=len(train_pids),
@@ -310,7 +317,6 @@ def generate_patient_folds(
             )
         else:
             eligible_ids = []
-            # Tupla vuota tipizzata esplicitamente per rispettare l'invarianza di dict in ty
             empty_ids: tuple[str, ...] = ()
             sampled_by_ratio = {float(r): empty_ids for r in ratios}
 
@@ -334,18 +340,15 @@ def generate_inner_patient_splits(
     df_outer_train: pd.DataFrame,
     config: SimpleNamespace,
     outer_fold_idx: int,
+    df_synth: pd.DataFrame | None = None,
 ) -> list[InnerFoldSplit]:
     """Genera split interni deterministici a livello paziente dentro un fold esterno di training.
 
     Opera solo sui pazienti reali unici presenti in `df_outer_train`, tenendo tutti i
     timepoint dello stesso paziente nello stesso fold interno senza duplicare né scartare pazienti.
-
-    Politica di stratificazione:
-    - Usa `StratifiedKFold` sui 3 stati clinici ogni volta che è applicabile, anche quando
-      lo strato raro ha meno membri di `inner_n_splits`.
-    - Registra un warning quando lo strato raro `(OS=1, PFS=0)` ha meno pazienti di `inner_n_splits`.
-    - Passa a `KFold` deterministico SOLO se `StratifiedKFold` solleva `ValueError` su un
-      dataset piccolo degenere, loggando un warning esplicito.
+    Se `df_synth` è fornito, seleziona per ciascun fold interno i soli sintetici con entrambi
+    i genitori (Host A e Donor B) presenti nel training interno (`train_real_patient_ids`),
+    escludendo automaticamente ogni paziente di validazione interna o esterna.
     """
     if (
         isinstance(outer_fold_idx, bool)
@@ -440,6 +443,15 @@ def generate_inner_patient_splits(
             STRATUM_TO_STATE_LABEL[2]: int((val_strata == 2).sum()),
         }
 
+        # Filtra i sintetici richiedendo entrambi i genitori nel training interno (zero leakage)
+        eligible_inner_synth: tuple[str, ...]
+        if df_synth is not None:
+            eligible_inner_synth = tuple(
+                get_synthetic_ids_within_train_patients(df_synth, train_pids)
+            )
+        else:
+            eligible_inner_synth = ()
+
         inner_folds.append(
             InnerFoldSplit(
                 outer_fold_idx=outer_fold_idx,
@@ -450,6 +462,7 @@ def generate_inner_patient_splits(
                 val_real_timepoint_ids=val_tp_ids,
                 val_strata_counts=strata_counts,
                 used_stratified_split=used_stratified_split,
+                eligible_synthetic_ids=eligible_inner_synth,
             )
         )
 
