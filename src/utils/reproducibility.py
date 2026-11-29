@@ -5,13 +5,13 @@ import random
 
 import numpy as np
 
-# This module provides utilities for reproducible execution of Python code, 
-# particularly in the context of random number generation. 
-# It includes functions to set global random seeds and create isolated random number generators.
+# Questo modulo fornisce utilità per l'esecuzione riproducibile del codice Python,
+# in particolare nel contesto della generazione di numeri casuali.
+# Include funzioni per impostare i seed casuali globali e creare generatori isolati.
 
 
 def _validate_seed(seed: int) -> int:
-    """Validate that `seed` is a strict non-negative integer (not bool)."""
+    """Verifica che `seed` sia un intero non negativo valido (escludendo i booleani)."""
     if isinstance(seed, bool) or not isinstance(seed, int):
         raise TypeError(f"seed must be an int (not bool), got {type(seed).__name__}.")
     if seed < 0:
@@ -20,18 +20,18 @@ def _validate_seed(seed: int) -> int:
 
 
 def set_global_seed(seed: int) -> None:
-    """Set Python and NumPy global random seeds for reproducible execution.
+    """Imposta i seed casuali globali di Python e NumPy per un'esecuzione riproducibile.
 
-    Important Python runtime limitation regarding `PYTHONHASHSEED`:
-    Setting `os.environ["PYTHONHASHSEED"]` at runtime does NOT change the hash
-    randomization seed of the already-running Python interpreter process. It
-    only propagates to child processes spawned after this call. For full
-    process-level hash determinism (e.g., set/dict iteration order across runs),
-    `PYTHONHASHSEED` must be exported in the shell environment before launching
-    Python (for example: `PYTHONHASHSEED=42 uv run ...`).
+    Importante limitazione del runtime Python riguardo a `PYTHONHASHSEED`:
+    Impostare `os.environ["PYTHONHASHSEED"]` a runtime NON modifica il seed di
+    randomizzazione degli hash del processo interprete Python già in esecuzione.
+    Si propaga solo ai processi figli avviati dopo questa chiamata. Per un pieno
+    determinismo degli hash a livello di processo (es. ordine di iterazione di set/dict
+    tra esecuzioni), `PYTHONHASHSEED` deve essere esportato nella shell prima di
+    avviare Python (ad esempio: `PYTHONHASHSEED=42 uv run ...`).
 
-    Note:
-    This module intentionally contains no TensorFlow/Keras imports or APIs.
+    Nota:
+    Questo modulo non contiene intenzionalmente alcun import o API di TensorFlow/Keras.
     """
     validated_seed = _validate_seed(seed)
     os.environ["PYTHONHASHSEED"] = str(validated_seed)
@@ -40,6 +40,6 @@ def set_global_seed(seed: int) -> None:
 
 
 def create_rng(seed: int) -> np.random.Generator:
-    """Create an isolated, deterministic NumPy random Generator."""
+    """Crea un oggetto Generator NumPy isolato e deterministico."""
     validated_seed = _validate_seed(seed)
     return np.random.default_rng(validated_seed)

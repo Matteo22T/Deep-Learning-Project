@@ -18,7 +18,7 @@ def main() -> None:
 
     df_synth, df_real_in, df_real_out, df_gt = load_all_datasets(data_dir)
 
-    # structural validation (numbers took from professor's readme)
+    # Validazione strutturale (numeri presi dal README del professore)
     validate_dataframe_integrity(
         df_synth, "Synthetic Data", expected_rows=900, has_labels=True
     )
@@ -32,7 +32,7 @@ def main() -> None:
         df_gt, "External Ground Truth", expected_rows=48, has_labels=True
     )
 
-    # 100% ID and sequence match with real_without_labels.csv
+    # Corrispondenza al 100% di ID e sequenze con real_without_labels.csv
     unique_ext_patients = set(df_gt["patient_id"].apply(extract_real_patient_id))
     assert len(unique_ext_patients) == 12, (
         f"Expected 12 unique external patients, found {len(unique_ext_patients)}"
@@ -47,14 +47,14 @@ def main() -> None:
         f"✓ 100% ID and sequence alignment with real_without_labels.csv ({len(unique_ext_patients)} unique patients)."
     )
 
-    # Real unique patients analysis (Internal Cohort)
+    # Analisi dei pazienti reali unici (Coorte Interna)
     real_patient_ids = set(df_real_in["patient_id"].apply(extract_real_patient_id))
     print("\n--- Analysis of Real Internal Patients ---")
     print(
         f"Found {len(real_patient_ids)} unique independent patients out of {len(df_real_in) // 4} total timepoints."
     )
 
-    # Synthetic Data Leakage Analysis
+    # Analisi di leakage sui dati sintetici
     print("\n--- Synthetic Data Leakage Analysis ---")
     synth_unique_ids = df_synth["patient_id"].unique()
 
@@ -68,7 +68,7 @@ def main() -> None:
         f"the {len(synth_unique_ids)} synthetic timepoints are based on {len(parent_dependencies)} unique real internal patients."
     )
 
-    # parents belong to the internal cohort?
+    # I genitori appartengono alla coorte interna?
     leaked_from_external = parent_dependencies - real_patient_ids
     assert not leaked_from_external, (
         f"LEAKAGE! synthetic data uses non-internal patients: {leaked_from_external}"

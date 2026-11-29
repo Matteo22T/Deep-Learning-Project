@@ -23,7 +23,7 @@ def config():
 
 
 def _fake_data(n_samples: int = 20, n_features: int = N_FEATURES, seed: int = 0):
-    """Random features and 0/1 labels with the same shapes as the real data."""
+    """Feature casuali ed etichette 0/1 con le stesse forme dei dati reali."""
     rng = np.random.default_rng(seed)
     features = rng.normal(size=(n_samples, n_features)).astype("float32")
     y_os = rng.integers(0, 2, size=n_samples)
@@ -45,7 +45,7 @@ def test_model_outputs_one_probability_per_target(config):
 
 def test_parameter_count_matches_config(config):
     model = build_model(config, input_shape=(N_FEATURES,), seed=42)
-    # hidden_1: 768*64 + 64, hidden_2: 64*32 + 32, two heads: 2 * (32 + 1)
+    # hidden_1: 768*64 + 64, hidden_2: 64*32 + 32, due teste: 2 * (32 + 1)
     assert model.count_params() == 51_362
 
 
@@ -54,7 +54,7 @@ def test_empty_hidden_units_gives_linear_baseline(config):
         config, input_shape=(N_FEATURES,), seed=42, overrides={"hidden_units": []}
     )
     assert model.name == "linear_baseline"
-    # one weight per feature plus a bias, for each of the two heads
+    # Un peso per feature più il bias, per ciascuna delle due teste
     assert model.count_params() == 2 * (N_FEATURES + 1)
 
 
@@ -104,7 +104,7 @@ def test_check_input_compatibility(config):
 
     check_input_compatibility(model, features)
 
-    # data aggregated with 'concat' given to a model built for 'mean'
+    # Dati aggregati con 'concat' passati a un modello costruito per 'mean'
     with pytest.raises(ValueError):
         check_input_compatibility(model, np.zeros((5, 4 * N_FEATURES)))
 

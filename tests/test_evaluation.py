@@ -1,12 +1,12 @@
 from __future__ import annotations
 
+import ast
 import inspect
 import os
 from pathlib import Path
 import random
 import subprocess
 import sys
-import ast
 
 import numpy as np
 import pytest
@@ -17,6 +17,7 @@ from src.evaluation.bootstrap_ci import (
     compute_student_t_ci,
 )
 from src.evaluation.metrics import (
+    SCALAR_METRIC_NAMES,
     aggregate_predictions_to_patient_level,
     apply_exploratory_consistency_correction,
     check_clinical_consistency,
@@ -28,11 +29,12 @@ from src.utils.reproducibility import create_rng, set_global_seed
 
 
 # ---------------------------------------------------------------------------
-# Reproducibility tests (no TensorFlow)
+# Test di riproducibilità (senza importare TensorFlow)
 # ---------------------------------------------------------------------------
 
 
 def test_reproducibility_seed_determinism_and_no_tensorflow() -> None:
+    """Verifica determinismo dei seed e assenza di import di TensorFlow/Keras."""
     source = inspect.getsource(repro_mod)
     syntax_tree = ast.parse(source)
 
@@ -48,7 +50,7 @@ def test_reproducibility_seed_determinism_and_no_tensorflow() -> None:
                 imported_module = node.module.split(".")[0]
                 assert imported_module not in forbidden_modules
 
-    # Verify import isolation in a fresh subprocess.
+    # Verifica l'isolamento degli import in un sottoprocesso pulito
     repo_root = Path(__file__).resolve().parents[1]
     env = {**os.environ, "PYTHONPATH": str(repo_root)}
     proc = subprocess.run(
@@ -93,14 +95,15 @@ def test_reproducibility_seed_determinism_and_no_tensorflow() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Patient-level prediction aggregation tests
+# Test di aggregazione delle predizioni a livello paziente unico
 # ---------------------------------------------------------------------------
 
 
 def test_patient_level_aggregation_averages_timepoints_and_orders_deterministically() -> (
     None
 ):
-    # Unsorted input with dual-timepoint patients PCNSL002 and PCNSL000
+    """Verifica media delle probabilità tra timepoint e ordinamento deterministico per ID."""
+    # Input non ordinato con pazienti a doppio timepoint (PCNSL002 e PCNSL000)
     patient_ids = [
         "PCNSL002_pre-bx",
         "PCNSL000_baseline",
@@ -139,6 +142,7 @@ def test_patient_level_aggregation_averages_timepoints_and_orders_deterministica
 def test_patient_level_aggregation_rejects_inconsistent_labels_and_duplicate_timepoints() -> (
     None
 ):
+    """Verifica il rifiuto di etichette incoerenti tra timepoint o timepoint duplicati."""
     with pytest.raises(ValueError, match="Inconsistent y_true labels"):
         aggregate_predictions_to_patient_level(
             patient_ids=["PCNSL001_baseline", "PCNSL001_pre-bx"],
@@ -157,6 +161,7 @@ def test_patient_level_aggregation_rejects_inconsistent_labels_and_duplicate_tim
 
 
 def test_patient_level_aggregation_rejects_mismatched_base_patient_id() -> None:
+    """Verifica il rifiuto di un base_patient_id non coerente con il patient_id."""
     with pytest.raises(ValueError, match="Mismatched patient ID mapping"):
         aggregate_predictions_to_patient_level(
             patient_ids=["PCNSL001_baseline", "PCNSL002_pre-bx"],
@@ -167,64 +172,76 @@ def test_patient_level_aggregation_rejects_mismatched_base_patient_id() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Binary metrics & fold summary tests
+# Test delle metriche binarie (AUC, F1, Accuracy) e riepilogo per fold
 # ---------------------------------------------------------------------------
 
 
 def test_compute_binary_metrics_exact_values() -> None:
-    # 6 unique toy patients: TP=2, FN=1, TN=2, FP=1
+    """Verifica i valori esatti e l'insieme di chiavi restituito (solo AUC, F1, Accuracy)."""
+    # 6 pazienti di esempio: TP=2, FN=1, TN=2, FP=1
     y_true = np.array([1, 1, 1, 0, 0, 0], dtype=np.int64)
     y_prob = np.array([0.9, 0.7, 0.4, 0.6, 0.2, 0.1], dtype=np.float64)
 
     res = compute_binary_metrics(y_true, y_prob, threshold=0.5)
+    assert SCALAR_METRIC_NAMES == ("roc_auc", "f1", "accuracy")
+    assert set(res.keys()) == {
+        "roc_auc",
+        "f1",
+        "accuracy",
+        "confusion_matrix",
+        "n_patients",
+        "n_positive",
+        "n_negative",
+    }
     assert res["confusion_matrix"] == {"tp": 2, "tn": 2, "fp": 1, "fn": 1}
     assert res["n_patients"] == 6
     assert res["n_positive"] == 3
     assert res["n_negative"] == 3
     assert res["accuracy"] == pytest.approx(4 / 6)
-    assert res["sensitivity"] == pytest.approx(2 / 3)
-    assert res["specificity"] == pytest.approx(2 / 3)
     assert res["f1"] == pytest.approx(2 / 3)
-    assert np.isfinite(res["roc_auc"])
-    assert np.isfinite(res["pr_auc"])
-    assert res["brier_score"] == pytest.approx(np.mean((y_prob - y_true) ** 2))
+    assert res["roc_auc"] == pytest.approx(8 / 9)
 
 
 def test_compute_binary_metrics_single_class_undefined_handling() -> None:
+    """Verifica che le metriche non definite con una sola classe restituiscano NaN."""
     y_all_neg = np.array([0, 0, 0, 0], dtype=np.int64)
     y_prob = np.array([0.1, 0.2, 0.3, 0.4], dtype=np.float64)
 
     res = compute_binary_metrics(y_all_neg, y_prob, threshold=0.5)
     assert np.isnan(res["roc_auc"])
-    assert np.isnan(res["pr_auc"])
-    assert np.isnan(res["sensitivity"])
     assert np.isnan(res["f1"])
-    assert res["specificity"] == pytest.approx(1.0)
     assert res["accuracy"] == pytest.approx(1.0)
 
 
 def test_summarize_fold_metrics_skips_nan_folds() -> None:
+    """Verifica che il riepilogo sui fold ignori i fold con metriche NaN e copra solo le 3 metriche."""
     fold_ok_1 = compute_binary_metrics([0, 0, 1, 1], [0.1, 0.4, 0.6, 0.9])
     fold_ok_2 = compute_binary_metrics([0, 0, 1, 1], [0.2, 0.6, 0.4, 0.8])
     fold_single_class = compute_binary_metrics([0, 0, 0, 0], [0.1, 0.2, 0.3, 0.4])
 
     summary = summarize_fold_metrics([fold_ok_1, fold_ok_2, fold_single_class])
+    assert set(summary.keys()) == {"roc_auc", "f1", "accuracy"}
+
     assert summary["roc_auc"].n_valid == 2
     assert summary["roc_auc"].n_invalid == 1
     assert np.isfinite(summary["roc_auc"].ci_low)
     assert np.isfinite(summary["roc_auc"].ci_high)
     assert summary["roc_auc"].ci_low <= summary["roc_auc"].ci_high
 
+    assert summary["f1"].n_valid == 2
+    assert summary["f1"].n_invalid == 1
+
     assert summary["accuracy"].n_valid == 3
     assert summary["accuracy"].n_invalid == 0
 
 
 # ---------------------------------------------------------------------------
-# Clinical consistency diagnostic & exploratory correction tests
+# Test di diagnostica della coerenza clinica e correzione esplorativa
 # ---------------------------------------------------------------------------
 
 
 def test_clinical_consistency_diagnostic_and_non_mutating_correction() -> None:
+    """Verifica il controllo PFS=1 => OS=1 senza mai modificare le predizioni originali."""
     pids = ["PCNSL000", "PCNSL001", "PCNSL002", "PCNSL003"]
     prob_os = np.array([0.8, 0.4, 0.6, 0.3], dtype=np.float64)
     prob_pfs = np.array([0.7, 0.7, 0.65, 0.2], dtype=np.float64)
@@ -257,11 +274,12 @@ def test_clinical_consistency_diagnostic_and_non_mutating_correction() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Student-t CI and patient-level bootstrap CI tests
+# Test degli intervalli di confidenza (t di Student e bootstrap sui pazienti)
 # ---------------------------------------------------------------------------
 
 
 def test_student_t_ci_exact_formula_and_edge_cases() -> None:
+    """Verifica la formula esatta dell'intervallo t di Student e il caso con 1 solo valore valido."""
     vals = [0.60, 0.70, 0.80, 0.75, 0.65]
     ci = compute_student_t_ci(vals, confidence_level=0.95)
 
@@ -286,6 +304,7 @@ def test_student_t_ci_exact_formula_and_edge_cases() -> None:
 
 
 def test_stratified_bootstrap_preserves_class_counts_determinism_and_counts() -> None:
+    """Verifica che il bootstrap stratificato mantenga i conteggi di classe e sia deterministico."""
     y_true = np.array([0, 0, 0, 0, 1, 1, 1, 1, 1, 1], dtype=np.int64)
     y_prob = np.array(
         [0.1, 0.25, 0.45, 0.6, 0.35, 0.55, 0.7, 0.8, 0.85, 0.95], dtype=np.float64
@@ -327,6 +346,7 @@ def test_stratified_bootstrap_preserves_class_counts_determinism_and_counts() ->
 
 
 def test_bootstrap_tracks_invalid_resamples_and_handles_all_invalid() -> None:
+    """Verifica il conteggio dei ricampionamenti non validi (NaN) nel bootstrap."""
     y_true = np.array([0, 0, 0, 0, 0, 0, 0, 1], dtype=np.int64)
     y_prob = np.array([0.1, 0.2, 0.3, 0.4, 0.2, 0.1, 0.5, 0.9], dtype=np.float64)
 
@@ -359,6 +379,7 @@ def test_bootstrap_tracks_invalid_resamples_and_handles_all_invalid() -> None:
 
 
 def test_bootstrap_rejects_out_of_range_probabilities() -> None:
+    """Verifica il rifiuto di probabilità fuori dall'intervallo [0.0, 1.0]."""
     y_true = np.array([0, 0, 1, 1], dtype=np.int64)
     metric_fn = lambda yt, yp: float(compute_binary_metrics(yt, yp)["accuracy"])
 
