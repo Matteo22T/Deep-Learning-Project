@@ -1,33 +1,36 @@
+"""
+Caricatore di configurazione per file YAML.
+
+Permette di caricare e validare un file YAML e accedere ai parametri come attributi:
+    config = ConfigLoader("percorso/al/config.yaml").get_config()
+    config.experiment.name
+    config.splitting.n_splits
+    config.preprocessing.features.prefix
+    config.preprocessing.sequences.order
+"""
+
 from __future__ import annotations
 
 import math
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, TypeGuard
 
 import yaml
 
-"""
-    Configuration loader for YAML files. with this you can do like this:
-    config = ConfigLoader("path/to/config.yaml").get_config()
-    and then access the configuration values as attributes, e.g.:
-    config.experiment.name
-    config.splitting.n_splits
-    config.preprocessing.features.prefix
-    config.preprocessing.sequences.order
-    ecc..
-"""
-
 _ALLOWED_TARGETS = {"OS_1y", "PFS_1y"}
-_ALLOWED_TUNING_METRICS = {"roc_auc", "pr_auc", "brier_score"}
+# Solo le tre metriche scelte per il progetto (tutte da massimizzare)
+_ALLOWED_TUNING_METRICS = {"roc_auc", "f1", "accuracy"}
 _ALLOWED_TUNING_AGGREGATIONS = {"mean", "concat"}
 
 
-def _is_strict_int(value: Any) -> bool:
+def _is_strict_int(value: Any) -> TypeGuard[int]:
+    """Restituisce True solo per interi veri (escludendo i booleani)."""
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-def _is_strict_number(value: Any) -> bool:
+def _is_strict_number(value: Any) -> TypeGuard[int | float]:
+    """Restituisce True solo per numeri finiti int/float (escludendo i booleani)."""
     return (
         isinstance(value, (int, float))
         and not isinstance(value, bool)
@@ -36,7 +39,7 @@ def _is_strict_number(value: Any) -> bool:
 
 
 def _to_namespace(value: Any) -> Any:
-    """Recursively convert mappings to SimpleNamespace and lists element-wise."""
+    """Converte ricorsivamente i dizionari in SimpleNamespace e le liste elemento per elemento."""
     if isinstance(value, dict):
         return SimpleNamespace(**{str(k): _to_namespace(v) for k, v in value.items()})
     if isinstance(value, list):
@@ -45,7 +48,7 @@ def _to_namespace(value: Any) -> Any:
 
 
 class ConfigLoader:
-    """Loads, validates, and exposes YAML settings as nested SimpleNamespace objects."""
+    """Carica, valida ed espone le impostazioni YAML come oggetti SimpleNamespace annidati."""
 
     def __init__(self, config_path: str | Path) -> None:
         self.config_path = Path(config_path)
@@ -55,6 +58,7 @@ class ConfigLoader:
 
     @staticmethod
     def _load_yaml(path: Path) -> dict[str, Any]:
+        """Legge il file YAML dal disco e verifica che il livello radice sia un dizionario."""
         if not path.exists() or not path.is_file():
             raise FileNotFoundError(f"Configuration file not found: {path}")
         with path.open("r", encoding="utf-8") as handle:
@@ -67,7 +71,8 @@ class ConfigLoader:
 
     @staticmethod
     def _validate(data: dict[str, Any]) -> None:
-        # 1. Experiment settings
+        """Valida tutte le sezioni obbligatorie e opzionali del file di configurazione."""
+        # 1. Impostazioni generali dell'esperimento
         exp = data.get("experiment")
         if not isinstance(exp, dict):
             raise ValueError("Missing or invalid 'experiment' section.")
@@ -80,16 +85,20 @@ class ConfigLoader:
             if (
                 not isinstance(targets, list)
                 or len(targets) == 0
-                or not all(isinstance(t, str) and t in _ALLOWED_TARGETS for t in targets)
+                or not all(
+                    isinstance(t, str) and t in _ALLOWED_TARGETS for t in targets
+                )
             ):
                 raise ValueError(
                     f"config.experiment.targets must be a non-empty list of valid targets "
                     f"from {sorted(_ALLOWED_TARGETS)}."
                 )
             if len(set(targets)) != len(targets):
-                raise ValueError("config.experiment.targets must not contain duplicates.")
+                raise ValueError(
+                    "config.experiment.targets must not contain duplicates."
+                )
 
-        # 2. Splitting settings
+        # 2. Impostazioni di suddivisione (splitting)
         split = data.get("splitting")
         if not isinstance(split, dict):
             raise ValueError("Missing or invalid 'splitting' section.")
@@ -115,7 +124,7 @@ class ConfigLoader:
                 raise ValueError(f"Duplicate synthetic ratio is not allowed: {r!r}")
             seen_ratios.add(r_float)
 
-        # Ensure ratios are ordered consistently for nested quota slicing (0% <= 25% <= 50% <= ...)
+        # Verifica che i rapporti siano ordinati in modo non decrescente (0% <= 25% <= 50% <= ...)
         ratio_floats = [float(r) for r in ratios]
         if ratio_floats != sorted(ratio_floats):
             raise ValueError(
@@ -135,7 +144,7 @@ class ConfigLoader:
                 "config.splitting.quota_integer_tol must be a positive number."
             )
 
-        # 3. Preprocessing settings
+        # 3. Impostazioni di preprocessing
         prep = data.get("preprocessing")
         if not isinstance(prep, dict):
             raise ValueError("Missing or invalid 'preprocessing' section.")
@@ -189,15 +198,15 @@ class ConfigLoader:
                 "config.preprocessing.aggregation.allow_duplicates must be a boolean."
             )
 
-        # 4. Optional evaluation settings (experiment_config.yaml)
+        # 4. Impostazioni opzionali di valutazione (experiment_config.yaml)
         if "evaluation" in data:
             ConfigLoader._validate_evaluation(data["evaluation"])
 
-        # 5. Optional tuning settings (experiment_config.yaml)
+        # 5. Impostazioni opzionali di tuning (experiment_config.yaml)
         if "tuning" in data:
             ConfigLoader._validate_tuning(data["tuning"])
 
-        # 6. Optional framework-agnostic model/training placeholders
+        # 6. Sezioni opzionali per modello e training (indipendenti dal framework)
         if "model" in data and not isinstance(data["model"], dict):
             raise ValueError("config.model must be a mapping when provided.")
         if "training" in data and not isinstance(data["training"], dict):
@@ -205,6 +214,7 @@ class ConfigLoader:
 
     @staticmethod
     def _validate_evaluation(ev: Any) -> None:
+        """Valida la sezione `evaluation` della configurazione."""
         if not isinstance(ev, dict):
             raise ValueError("Invalid 'evaluation' section: expected a mapping.")
 
@@ -249,6 +259,7 @@ class ConfigLoader:
 
     @staticmethod
     def _validate_tuning(tuning: Any) -> None:
+        """Valida la sezione `tuning` (protocollo, metriche di selezione e spazio di ricerca)."""
         if not isinstance(tuning, dict):
             raise ValueError("Invalid 'tuning' section: expected a mapping.")
 
@@ -260,9 +271,7 @@ class ConfigLoader:
 
         inner_n_splits = tuning.get("inner_n_splits")
         if not _is_strict_int(inner_n_splits) or inner_n_splits < 2:
-            raise ValueError(
-                "config.tuning.inner_n_splits must be an integer >= 2."
-            )
+            raise ValueError("config.tuning.inner_n_splits must be an integer >= 2.")
 
         inner_stride = tuning.get("inner_seed_stride", 100)
         if not _is_strict_int(inner_stride) or inner_stride < 0:
@@ -282,12 +291,9 @@ class ConfigLoader:
 
         if "tie_breaker_metrics" in tuning:
             tie_breakers = tuning["tie_breaker_metrics"]
-            if (
-                not isinstance(tie_breakers, list)
-                or not all(
-                    isinstance(m, str) and m in _ALLOWED_TUNING_METRICS
-                    for m in tie_breakers
-                )
+            if not isinstance(tie_breakers, list) or not all(
+                isinstance(m, str) and m in _ALLOWED_TUNING_METRICS
+                for m in tie_breakers
             ):
                 raise ValueError(
                     f"config.tuning.tie_breaker_metrics must be a list of metrics "
@@ -332,5 +338,5 @@ class ConfigLoader:
             )
 
     def get_config(self) -> SimpleNamespace:
-        """Return the validated configuration SimpleNamespace."""
+        """Restituisce la configurazione validata come SimpleNamespace."""
         return self.config

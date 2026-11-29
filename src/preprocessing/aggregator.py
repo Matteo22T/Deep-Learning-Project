@@ -1,32 +1,30 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Literal
 
 import numpy as np
 import pandas as pd
 
-from types import SimpleNamespace
-
 from src.data.loader import extract_real_patient_id
 
-
 """
-    in our dataset we have 4 MRI sequences (T1, T1gd, T2, Flair) for each patient_id, 
-    and we want to aggregate them into a single representation for each patient_id.
+    Nel nostro dataset abbiamo 4 sequenze MRI (T1, T1gd, T2, Flair) per ciascun patient_id,
+    e vogliamo aggregarle in un'unica rappresentazione per ogni patient_id.
 
-    STRUCTURE:
-    the file contains 3 ways to aggregate the sequences:
-    1. mean: compute the mean of the features across the 4 sequences for each patient_id
-    result: 1 embedding of 768 features
+    STRUTTURA:
+    Il file contiene 3 modalità per aggregare le sequenze:
+    1. mean: calcola la media delle feature attraverso le 4 sequenze per ciascun patient_id
+    risultato: 1 embedding da 768 feature
 
-    2. concat: concatenate the features of the 4 sequences for each patient_id, 
-    resulting in a feature vector 4 times larger than the original
-    result: 1 embedding of 3072 features
+    2. concat: concatena le feature delle 4 sequenze per ciascun patient_id,
+    producendo un vettore di feature 4 volte più grande dell'originale
+    risultato: 1 embedding da 3072 feature
 
-    3. per_sequence: keep the features of each sequence separate, resulting in a feature vector 4 times 
-    larger than the original, but with the sequence information preserved
-    result: 4 embeddings of 768 features each
+    3. per_sequence: mantiene separate le feature di ogni sequenza, mantenendo la stessa
+    quantità di informazione ma preservando la distinzione per sequenza
+    risultato: 4 embedding da 768 feature ciascuno
 """
 
 AggregationStrategy = Literal["mean", "concat", "per_sequence"]
@@ -34,17 +32,17 @@ AggregationStrategy = Literal["mean", "concat", "per_sequence"]
 
 @dataclass(frozen=True)
 class AggregatedDataset:
-    """This class collects the results of the sequence aggregation.
+    """Questa classe raccoglie i risultati dell'aggregazione delle sequenze.
 
     Attributes:
-        features: A 2D NumPy array of shape (n_samples, n_features) containing aggregated features
-        patient_ids: A list of unique observation identifiers, so also of single timepoints
-        base_patient_ids: A list of unique real patient identifiers, no timepoints suffixes
-        sequences: name of the sequence for each row in features, only if strategy is "per_sequence", otherwise None
-        sequence_order: order of MRI
-        strategy: aggregation strategy used to produce the features
-        os_1y: Optional 1-year overall survival labels for each observation, if available
-        pfs_1y: Optional 1-year progression-free survival labels for each observation, if available
+        features: Array NumPy 2D di forma (n_samples, n_features) contenente le feature aggregate
+        patient_ids: Lista di identificatori univoci delle osservazioni (inclusi i singoli timepoint)
+        base_patient_ids: Lista di identificatori univoci dei pazienti reali, senza suffissi dei timepoint
+        sequences: Nome della sequenza per ciascuna riga in features, solo se strategy è "per_sequence", altrimenti None
+        sequence_order: Ordine delle sequenze MRI
+        strategy: Strategia di aggregazione usata per produrre le feature
+        os_1y: Etichette opzionali di sopravvivenza globale a 1 anno per ciascuna osservazione, se disponibili
+        pfs_1y: Etichette opzionali di sopravvivenza libera da progressione a 1 anno per ciascuna osservazione, se disponibili
     """
 
     features: np.ndarray
@@ -58,7 +56,7 @@ class AggregatedDataset:
 
 
 def _get_feature_columns(df: pd.DataFrame, feature_prefix: str = "f") -> list[str]:
-    """Return feature columns matching `feature_prefix` sorted numerically if possible."""
+    """Restituisce le colonne delle feature corrispondenti a `feature_prefix`, ordinate numericamente se possibile."""
     cols = [c for c in df.columns if c.startswith(feature_prefix)]
     if not cols:
         raise ValueError(f"No feature columns found with prefix '{feature_prefix}'.")
@@ -74,27 +72,26 @@ def aggregate_sequences(
     df: pd.DataFrame,
     config: SimpleNamespace,
 ) -> AggregatedDataset:
-    """Aggregate the 4 MRI sequences per timepoint/observation (`patient_id`).
+    """Aggrega le 4 sequenze MRI per singolo timepoint/osservazione (`patient_id`).
 
-    Methodological note — Option B (Timepoint-level observations):
-    - Selected approach: Each distinct `patient_id` (which represents a specific
-      timepoint such as `PCNSL041_baseline` or `PCNSL041_pre-bx`, or a synthetic
-      sample ID) is aggregated across its four MRI sequences (`T1`, `T1gd`,
-      `T2`, `Flair`) into its own representation without averaging across
-      different longitudinal timepoints of the same patient. Both the
-      timepoint-level `patient_id` and the unique real `base_patient_id` are
-      preserved in the output metadata.
-    - Advantages & limitations: Preserves timepoint-specific information (e.g.,
-      `baseline` vs `pre-bx`) for training while keeping all timepoints of a
-      patient within the same CV fold and enabling patient-level prediction
-      aggregation at evaluation time. Its main limitation is that patients with
-      two timepoints contribute more training observations and therefore
-      potentially have greater weight on the training loss; their rows are also
-      correlated and must never be treated as independent patients.
-    - Alternative considered: Option A averages embeddings across a patient's
-      available timepoints before modeling, giving every unique patient equal
-      sample count/weight at the cost of blending or losing timepoint-specific
-      signal.
+    Nota metodologica — Opzione B (Osservazioni a livello di timepoint):
+    - Approccio scelto: Ogni `patient_id` distinto (che rappresenta uno specifico
+      timepoint come `PCNSL041_baseline` o `PCNSL041_pre-bx`, oppure un ID campione
+      sintetico) viene aggregato attraverso le sue quattro sequenze MRI (`T1`, `T1gd`,
+      `T2`, `Flair`) in una propria rappresentazione, senza fare la media tra diversi
+      timepoint longitudinali dello stesso paziente. Sia il `patient_id` a livello di
+      timepoint sia il `base_patient_id` reale univoco vengono preservati nei metadati.
+    - Vantaggi e limiti: Preserva l'informazione specifica del timepoint (es.
+      `baseline` vs `pre-bx`) per il training, mantenendo al contempo tutti i timepoint
+      di un paziente nello stesso fold di CV e consentendo l'aggregazione delle
+      predizioni a livello di paziente in fase di valutazione. Il limite principale è
+      che i pazienti con due timepoint contribuiscono con più osservazioni di training
+      e possono avere un peso maggiore sulla loss; le loro righe sono inoltre correlate
+      e non vanno mai trattate come pazienti indipendenti.
+    - Alternativa considerata: L'Opzione A fa la media degli embedding tra i timepoint
+      disponibili di un paziente prima della modellazione, dando a ogni paziente unico
+      lo stesso numero/peso di campioni al costo di mescolare o perdere il segnale
+      specifico del timepoint.
     """
     strategy: AggregationStrategy = config.preprocessing.aggregation.strategy  # type: ignore[assignment]
     feature_prefix = str(config.preprocessing.features.prefix)
@@ -129,30 +126,30 @@ def aggregate_sequences(
     out_os: list[float] = []
     out_pfs: list[float] = []
 
-    # iterate over each patient_id es. (PCNSL041_baseline)
+    # Itera su ogni patient_id (es. PCNSL041_baseline)
     for pid, grp in df.groupby("patient_id", sort=False):
-        # pid_str is es. "PCNSL041_baseline", base_id is es. "PCNSL041"
+        # pid_str è ad es. "PCNSL041_baseline", base_id è ad es. "PCNSL041"
         pid_str = str(pid)
         base_id = extract_real_patient_id(pid_str)
-        # sequences present in the current group, as a Series of strings (T1, T1gd, T2, Flair)
+        # Sequenze presenti nel gruppo corrente come Series di stringhe (T1, T1gd, T2, Flair)
         seq_series = grp["sequence"].astype(str)
 
         if not allow_duplicates and seq_series.duplicated().any():
-            # control if we have 2 rows with the same sequence for the same patient_id, which is not allowed
+            # Controlla se esistono 2 righe con la stessa sequenza per lo stesso patient_id (non consentito)
             dups = seq_series[seq_series.duplicated()].unique().tolist()
             raise ValueError(
                 f"Duplicate sequences found for observation '{pid_str}': {dups}"
             )
 
         actual_set = set(seq_series.tolist())
-        # check if the sequences present in the current group match the expected set of sequences
+        # Verifica che le sequenze presenti nel gruppo corrente coincidano con l'insieme atteso
         if strict_sequences and actual_set != expected_set:
             raise ValueError(
                 f"Observation '{pid_str}' has sequences {sorted(actual_set)}, "
                 f"expected exact set {sorted(expected_set)}."
             )
 
-        # create a list of present sequences, e.g., ["T1", "T1gd", "T2", "Flair"] if strict_sequences is True, or a subset if False
+        # Crea la lista delle sequenze presenti (es. ["T1", "T1gd", "T2", "Flair"] se strict_sequences è True, o un sottoinsieme se False)
         present_seqs = [s for s in sequence_order if s in actual_set]
         if not present_seqs:
             raise ValueError(
@@ -163,34 +160,34 @@ def aggregate_sequences(
         if has_labels:
             os_unique = grp["OS_1y"].unique()
             pfs_unique = grp["PFS_1y"].unique()
-            # check if the labels are consistent across sequences for the same patient_id
+            # Verifica che le etichette siano coerenti tra le sequenze dello stesso patient_id
             if len(os_unique) != 1 or len(pfs_unique) != 1:
                 raise ValueError(
                     f"Inconsistent labels across sequences for observation '{pid_str}'."
                 )
-            # save them as floats for later use in the output dataset
+            # Salva le etichette come float per inserirle nel dataset di output
             obs_os = float(os_unique[0])
             obs_pfs = float(pfs_unique[0])
 
-        # a vec for each sequence, key is the sequence name, value is his embedding (1D array of 768 features)
+        # Dizionario per sequenza: chiave = nome della sequenza, valore = embedding (array 1D da 768 feature)
         seq_to_vec: dict[str, np.ndarray] = {}
         for s in present_seqs:
-            # for each sequence, get the feature values for the current sequence from the group DataFrame
+            # Estrae i valori delle feature per la sequenza corrente dal DataFrame del gruppo
             vecs = grp.loc[seq_series == s, feat_cols].to_numpy(dtype=np.float32)
-            # if allow_duplicates is True, we compute the mean of the embeddings for that sequence,
-            # otherwise we take the first one (since there should be only one row per sequence)
+            # Se allow_duplicates è True calcola la media degli embedding per quella sequenza,
+            # altrimenti prende il primo (poiché deve esserci una sola riga per sequenza)
             seq_to_vec[s] = vecs.mean(axis=0) if allow_duplicates else vecs[0]
 
         if strategy == "mean":
             """
-                advantages:
-                - reduce dimensionality
-                - maintain same dimension of the embedding
-                - reduce number of parameters in the model
-                disadvantages:
-                - mixed information of sequences
-                - we cannot distinguish how much each sequence contributes 
-                - differences between sequences could be attenuated or lost in the mean
+                vantaggi:
+                - riduce la dimensionalità
+                - mantiene la stessa dimensione dell'embedding
+                - riduce il numero di parametri del modello
+                svantaggi:
+                - mescola le informazioni delle sequenze
+                - non permette di distinguere quanto contribuisce ciascuna sequenza
+                - le differenze tra sequenze possono risultare attenuate o perse nella media
             """
             stacked = np.stack([seq_to_vec[s] for s in present_seqs], axis=0)
             agg_vec = stacked.mean(axis=0).astype(np.float32, copy=False)
@@ -203,13 +200,13 @@ def aggregate_sequences(
 
         elif strategy == "concat":
             """
-                advantages:
-                - maintain all information of sequences
-                - model can learn different relations of sequences
-                disadvantages:
-                - dimensionality increases 4 times
-                - model need to learn to manage more features
-                - overfitting risk increases
+                vantaggi:
+                - conserva tutta l'informazione delle sequenze
+                - il modello può apprendere relazioni diverse tra le sequenze
+                svantaggi:
+                - la dimensionalità aumenta di 4 volte
+                - il modello deve gestire un numero maggiore di feature
+                - aumenta il rischio di overfitting
             """
             if len(present_seqs) != len(sequence_order):
                 raise ValueError(
@@ -228,13 +225,13 @@ def aggregate_sequences(
 
         else:  # strategy == "per_sequence"
             """
-                advantages:
-                - maintain all information of sequences
-                - model can learn different relations of sequences
-                disadvantages:
-                - dimensionality increases 4 times
-                - model need to learn to manage more features
-                - overfitting risk increases
+                vantaggi:
+                - conserva tutta l'informazione delle sequenze
+                - il modello può apprendere relazioni diverse tra le sequenze
+                svantaggi:
+                - il numero di righe aumenta di 4 volte
+                - il modello deve gestire più campioni correlati
+                - aumenta il rischio di overfitting
             """
             for s in present_seqs:
                 out_features_list.append(seq_to_vec[s].astype(np.float32, copy=False))
@@ -246,7 +243,7 @@ def aggregate_sequences(
                     out_pfs.append(obs_pfs)
 
     if out_features_list:
-        # stack the list of feature vectors into a 2D NumPy array of shape (n_samples, n_features)
+        # Impila la lista di vettori di feature in un array NumPy 2D di forma (n_samples, n_features)
         features = np.vstack(out_features_list).astype(np.float32, copy=False)
     else:
         expected_dim = (

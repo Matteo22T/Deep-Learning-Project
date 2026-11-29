@@ -1,8 +1,3 @@
-# Methodological note on longitudinal timepoints (Option B):
-# Baseline and pre-bx scans are kept as separate observations rather than
-# averaged across timepoints. Patients with two timepoints therefore contribute
-# more rows to per-sequence scaler fitting and downstream model training.
-
 experiment:
   name: pcnsl_real_only_nested_cv
   random_seed: 42
@@ -48,13 +43,22 @@ tuning:
   inner_seed_stride: 100
   selection_metric: roc_auc
   tie_breaker_metrics:
-    - pr_auc
-    - brier_score
+    - f1
+    - accuracy
   refit_epoch_strategy: median_best_epoch
   search_space:
     aggregation_strategies:
       - mean
       - concat
+    hidden_units:
+      - [32]
+      - [64, 32]
+    dropout:
+      - 0.3
+      - 0.5
+    l2:
+      - 1.0e-3
+      - 1.0e-2
 
 model:
   architecture: mlp

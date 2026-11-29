@@ -3,17 +3,17 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, TypeGuard
 
 import numpy as np
-from tensorflow import keras
+from tensorflow import keras  # ty: ignore[missing-module-member]
 
-# This module builds the Keras networks used in the experiments.
-# It only defines, builds and compiles the model: loading data, splitting,
-# scaling, the nested cross-validation loop, metrics and hyperparameter
-# selection are handled elsewhere.
+# Questo modulo costruisce le reti Keras utilizzate negli esperimenti.
+# Si occupa solo di definire, costruire e compilare il modello: caricamento dei dati,
+# suddivisione (splitting), scaling, ciclo di nested cross-validation, metriche e
+# selezione degli iperparametri sono gestiti altrove.
 #
-# Usage:
+# Utilizzo:
 #   config = ConfigLoader("configs/experiment_config.yaml").get_config()
 #   model = build_model(config, input_shape=X_train.shape[1:], seed=42)
 #   check_input_compatibility(model, X_train)
@@ -26,8 +26,8 @@ _OPTIMIZERS = {
     "rmsprop": keras.optimizers.RMSprop,
 }
 
-# Parameters read from config.model (network structure) and from
-# config.training (only the ones needed to compile the model).
+# Parametri letti da config.model (struttura della rete) e da
+# config.training (solo quelli necessari per compilare il modello).
 _MODEL_KEYS = ("architecture", "hidden_units", "activation", "dropout", "l2")
 _COMPILE_KEYS = ("optimizer", "learning_rate", "loss_weights")
 
@@ -36,7 +36,7 @@ def _is_positive_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
 
-def _is_number(value: Any) -> bool:
+def _is_number(value: Any) -> TypeGuard[int | float]:
     return (
         isinstance(value, (int, float))
         and not isinstance(value, bool)
@@ -45,7 +45,7 @@ def _is_number(value: Any) -> bool:
 
 
 def _to_dict(value: Any) -> Any:
-    """Recursively convert the SimpleNamespace objects created by ConfigLoader back to dicts."""
+    """Converte ricorsivamente in dizionari gli oggetti SimpleNamespace creati da ConfigLoader."""
     if isinstance(value, SimpleNamespace):
         return {key: _to_dict(item) for key, item in vars(value).items()}
     if isinstance(value, list):
@@ -56,11 +56,11 @@ def _to_dict(value: Any) -> Any:
 def get_model_params(
     config: SimpleNamespace, overrides: Mapping[str, Any] | None = None
 ) -> dict[str, Any]:
-    """Collect the parameters needed to build and compile the model.
+    """Raccoglie i parametri necessari per costruire e compilare il modello.
 
-    Values are taken from config.model and config.training. `overrides` replaces
-    some of them (e.g. one combination of the grid search) without modifying
-    the config itself.
+    I valori vengono presi da config.model e config.training. `overrides` ne
+    sostituisce alcuni (ad es. una combinazione della grid search) senza
+    modificare la configurazione originale.
     """
     model_section = _to_dict(getattr(config, "model", SimpleNamespace()))
     training_section = _to_dict(getattr(config, "training", SimpleNamespace()))
@@ -80,7 +80,7 @@ def get_model_params(
 
 
 def validate_model_params(params: Mapping[str, Any], targets: Sequence[str]) -> None:
-    """Raise ValueError if a parameter is missing or has an invalid value."""
+    """Solleva ValueError se un parametro è mancante o ha un valore non valido."""
     if params.get("architecture") not in _ALLOWED_ARCHITECTURES:
         raise ValueError(
             f"architecture must be one of {sorted(_ALLOWED_ARCHITECTURES)}, "
@@ -88,7 +88,9 @@ def validate_model_params(params: Mapping[str, Any], targets: Sequence[str]) -> 
         )
 
     hidden_units = params.get("hidden_units")
-    if not isinstance(hidden_units, list) or not all(_is_positive_int(u) for u in hidden_units):
+    if not isinstance(hidden_units, list) or not all(
+        _is_positive_int(u) for u in hidden_units
+    ):
         raise ValueError(
             "hidden_units must be a list of positive integers "
             f"(an empty list gives the linear baseline), got {hidden_units!r}."
@@ -117,7 +119,9 @@ def validate_model_params(params: Mapping[str, Any], targets: Sequence[str]) -> 
 
     learning_rate = params.get("learning_rate")
     if not _is_number(learning_rate) or learning_rate <= 0:
-        raise ValueError(f"learning_rate must be a positive number, got {learning_rate!r}.")
+        raise ValueError(
+            f"learning_rate must be a positive number, got {learning_rate!r}."
+        )
 
     loss_weights = params.get("loss_weights")
     if not isinstance(loss_weights, Mapping) or set(loss_weights) != set(targets):
@@ -126,7 +130,9 @@ def validate_model_params(params: Mapping[str, Any], targets: Sequence[str]) -> 
             f"got {loss_weights!r}."
         )
     if not all(_is_number(w) and w > 0 for w in loss_weights.values()):
-        raise ValueError(f"loss_weights must be positive numbers, got {loss_weights!r}.")
+        raise ValueError(
+            f"loss_weights must be positive numbers, got {loss_weights!r}."
+        )
 
 
 def build_model(
@@ -135,24 +141,25 @@ def build_model(
     seed: int | None = None,
     overrides: Mapping[str, Any] | None = None,
 ) -> keras.Model:
-    """Build and compile the network described in the config, ready for model.fit().
+    """Costruisce e compila la rete descritta nella configurazione, pronta per model.fit().
 
-    Structure: input -> [Dense -> Dropout] for each entry of hidden_units ->
-    one Dense(1, sigmoid) output per target. With hidden_units = [] there are
-    no hidden layers and each output is a logistic regression (linear baseline).
+    Struttura: input -> [Dense -> Dropout] per ogni voce di hidden_units ->
+    un'uscita Dense(1, sigmoid) per ciascun target. Con hidden_units = [] non ci
+    sono layer nascosti e ogni uscita è una regressione logistica (baseline lineare).
 
     Args:
-        config: configuration loaded with ConfigLoader.
-        input_shape: shape of one sample, usually X_train.shape[1:]
-            ((768,) with 'mean' aggregation, (3072,) with 'concat').
-        seed: if given, every random generator is seeded before the weights
-            are created, so the same seed always gives the same initial network
-            (and, on CPU, the same training run).
-        overrides: optional values replacing the ones in the config.
+        config: configurazione caricata con ConfigLoader.
+        input_shape: forma di un singolo campione, di solito X_train.shape[1:]
+            ((768,) con aggregazione 'mean', (3072,) con 'concat').
+        seed: se fornito, ogni generatore casuale viene inizializzato prima della
+            creazione dei pesi, in modo che lo stesso seed produca sempre la stessa
+            rete iniziale (e, su CPU, la stessa esecuzione di addestramento).
+        overrides: valori opzionali che sostituiscono quelli nella configurazione.
 
     Returns:
-        A compiled keras.Model with one output per target, named as the target
-        (e.g. "OS_1y", "PFS_1y"). Labels for fit() must be a dict with the same keys.
+        Un oggetto keras.Model compilato con un'uscita per target, nominata come il
+        target stesso (es. "OS_1y", "PFS_1y"). Le etichette per fit() devono essere
+        un dizionario con le stesse chiavi.
     """
     targets = list(config.experiment.targets)
     params = get_model_params(config, overrides)
@@ -180,7 +187,7 @@ def build_model(
         )(x)
         x = keras.layers.Dropout(params["dropout"], name=f"dropout_{i}")(x)
 
-    # One sigmoid head per target, all attached to the same shared representation x.
+    # Una testa sigmoidea per ogni target, tutte collegate alla stessa rappresentazione condivisa x.
     outputs = {
         target: keras.layers.Dense(
             1,
@@ -198,17 +205,19 @@ def build_model(
     model.compile(
         optimizer=optimizer,
         loss={target: "binary_crossentropy" for target in targets},
-        loss_weights={target: float(params["loss_weights"][target]) for target in targets},
+        loss_weights={
+            target: float(params["loss_weights"][target]) for target in targets
+        },
     )
     return model
 
 
 def check_input_compatibility(model: keras.Model, features: np.ndarray) -> None:
-    """Raise ValueError if `features` cannot be fed to `model`.
+    """Solleva ValueError se `features` non può essere passato a `model`.
 
-    Catches the common mistakes before training starts: data aggregated with a
-    different strategy than the one the model was built for, empty arrays,
-    NaN or infinite values.
+    Intercetta gli errori più comuni prima dell'inizio del training: dati aggregati
+    con una strategia diversa da quella per cui è stato costruito il modello, array
+    vuoti, valori NaN o infiniti.
     """
     features = np.asarray(features)
     expected = tuple(model.inputs[0].shape)[1:]
@@ -232,11 +241,11 @@ def check_target_compatibility(
     labels: Mapping[str, Any],
     n_samples: int | None = None,
 ) -> None:
-    """Raise ValueError if `labels` does not match the outputs of `model`.
+    """Solleva ValueError se `labels` non corrisponde alle uscite di `model`.
 
-    `labels` must be a dict with one entry per model output (same names as the
-    targets), each containing only 0/1 values. If `n_samples` is given, every
-    entry must have that length (usually len(X_train)).
+    `labels` deve essere un dizionario con una voce per ogni uscita del modello
+    (stessi nomi dei target), ciascuna contenente solo valori 0/1. Se `n_samples`
+    è specificato, ogni voce deve avere quella lunghezza (di solito len(X_train)).
     """
     output_names = set(model.output_names)
     if not isinstance(labels, Mapping) or set(labels) != output_names:
@@ -250,7 +259,9 @@ def check_target_compatibility(
         if array.ndim == 2 and array.shape[1] == 1:
             array = array[:, 0]
         if array.ndim != 1:
-            raise ValueError(f"Labels for {name!r} must be one-dimensional, got shape {array.shape}.")
+            raise ValueError(
+                f"Labels for {name!r} must be one-dimensional, got shape {array.shape}."
+            )
         if n_samples is not None and len(array) != n_samples:
             raise ValueError(
                 f"Labels for {name!r} have {len(array)} values, expected {n_samples}."

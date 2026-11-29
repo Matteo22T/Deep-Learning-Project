@@ -24,7 +24,7 @@ def config():
 
 
 def _small_config(config, max_epochs: int = 30, patience: int = 5):
-    """Same config with fewer epochs, to keep the tests fast."""
+    """Stessa configurazione con meno epoche, per mantenere i test rapidi."""
     small = copy.deepcopy(config)
     small.training.max_epochs = max_epochs
     small.training.early_stopping.patience = patience
@@ -32,7 +32,7 @@ def _small_config(config, max_epochs: int = 30, patience: int = 5):
 
 
 def _fake_split(n_train: int = 40, n_val: int = 10, seed: int = 0):
-    """Random train/validation data with the same shapes as the real data."""
+    """Dati casuali di train/validazione con le stesse forme dei dati reali."""
     rng = np.random.default_rng(seed)
     x_train = rng.normal(size=(n_train, N_FEATURES)).astype("float32")
     x_val = rng.normal(size=(n_val, N_FEATURES)).astype("float32")
@@ -51,7 +51,9 @@ def test_early_stopping_returns_best_epoch(config):
     x_train, y_train, x_val, y_val = _fake_split()
     model = build_model(cfg, (N_FEATURES,), seed=42)
 
-    result = train_with_early_stopping(model, x_train, y_train, x_val, y_val, cfg, seed=42)
+    result = train_with_early_stopping(
+        model, x_train, y_train, x_val, y_val, cfg, seed=42
+    )
 
     val_loss = result.history["val_loss"]
     assert result.epochs_trained == len(val_loss) <= cfg.training.max_epochs
@@ -61,16 +63,22 @@ def test_early_stopping_returns_best_epoch(config):
 
 @pytest.mark.parametrize("patience", [3, 100])
 def test_returned_model_has_best_weights(config, patience):
-    # patience=3 stops early, patience=100 runs until max_epochs:
-    # in both cases the returned model must have the weights of the best epoch.
+    # patience=3 si ferma in anticipo, patience=100 prosegue fino a max_epochs:
+    # in entrambi i casi il modello restituito deve avere i pesi della migliore epoca.
     cfg = _small_config(config, max_epochs=25, patience=patience)
     x_train, y_train, x_val, y_val = _fake_split()
     model = build_model(cfg, (N_FEATURES,), seed=3)
 
-    result = train_with_early_stopping(model, x_train, y_train, x_val, y_val, cfg, seed=3)
+    result = train_with_early_stopping(
+        model, x_train, y_train, x_val, y_val, cfg, seed=3
+    )
 
-    y_val_columns = {k: np.asarray(v, dtype="float32").reshape(-1, 1) for k, v in y_val.items()}
-    loss_now = result.model.evaluate(x_val, y_val_columns, verbose=0, return_dict=True)["loss"]
+    y_val_columns = {
+        k: np.asarray(v, dtype="float32").reshape(-1, 1) for k, v in y_val.items()
+    }
+    loss_now = result.model.evaluate(x_val, y_val_columns, verbose=0, return_dict=True)[
+        "loss"
+    ]
     assert loss_now == pytest.approx(min(result.history["val_loss"]), rel=1e-5)
 
 
@@ -90,7 +98,9 @@ def test_fixed_epochs_runs_exactly_n_epochs(config):
     x_train, y_train, _, _ = _fake_split()
     model = build_model(config, (N_FEATURES,), seed=42)
 
-    result = train_fixed_epochs(model, x_train, y_train, n_epochs=7, config=config, seed=42)
+    result = train_fixed_epochs(
+        model, x_train, y_train, n_epochs=7, config=config, seed=42
+    )
 
     assert result.epochs_trained == 7
     assert result.best_epoch is None
@@ -98,7 +108,11 @@ def test_fixed_epochs_runs_exactly_n_epochs(config):
 
     with pytest.raises(ValueError):
         train_fixed_epochs(
-            build_model(config, (N_FEATURES,)), x_train, y_train, n_epochs=0, config=config
+            build_model(config, (N_FEATURES,)),
+            x_train,
+            y_train,
+            n_epochs=0,
+            config=config,
         )
 
 
@@ -115,15 +129,20 @@ def test_wrong_data_is_rejected(config):
     x_train, y_train, x_val, y_val = _fake_split()
     model = build_model(config, (N_FEATURES,), seed=42)
 
-    # a target is missing
+    # Manca un target
     with pytest.raises(ValueError):
         train_with_early_stopping(
             model, x_train, {"OS_1y": y_train["OS_1y"]}, x_val, y_val, config
         )
-    # validation labels do not match the validation features
+    # Le etichette di validazione non corrispondono alle feature di validazione
     with pytest.raises(ValueError):
         train_with_early_stopping(
-            model, x_train, y_train, x_val, {k: v[:-1] for k, v in y_val.items()}, config
+            model,
+            x_train,
+            y_train,
+            x_val,
+            {k: v[:-1] for k, v in y_val.items()},
+            config,
         )
 
 

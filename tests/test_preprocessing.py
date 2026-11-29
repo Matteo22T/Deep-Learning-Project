@@ -68,7 +68,7 @@ def _make_toy_real_df(
     sequence_order: list[str] | None = None,
     feature_prefix: str = "f",
 ) -> pd.DataFrame:
-    """Create a synthetic toy internal cohort with longitudinal scans on first 13 patients."""
+    """Crea una coorte interna sintetica di prova con scansioni longitudinali sui primi 13 pazienti."""
     seqs = ["T1", "T1gd", "T2", "Flair"] if sequence_order is None else sequence_order
     rows: list[dict[str, object]] = []
     for idx in range(n_patients):
@@ -104,7 +104,7 @@ def _make_toy_synth_df(
     sequence_order: list[str] | None = None,
     feature_prefix: str = "f",
 ) -> pd.DataFrame:
-    """Create `n_synth` distinct toy synthetic IDs `A<id>_baseline__B<id>_baseline`."""
+    """Crea `n_synth` ID sintetici distinti di prova `A<id>_baseline__B<id>_baseline`."""
     seqs = ["T1", "T1gd", "T2", "Flair"] if sequence_order is None else sequence_order
     rows: list[dict[str, object]] = []
     for s_i in range(n_synth):
@@ -135,7 +135,7 @@ def _make_toy_synth_df(
 
 
 # ---------------------------------------------------------------------------
-# Config loading and validation tests
+# Test di caricamento e validazione della configurazione
 # ---------------------------------------------------------------------------
 
 
@@ -217,7 +217,7 @@ experiment:
 
 
 # ---------------------------------------------------------------------------
-# Splitter tests & config behavior changes
+# Test sullo splitter e sui cambiamenti di comportamento da configurazione
 # ---------------------------------------------------------------------------
 
 
@@ -308,7 +308,7 @@ def test_splitter_config_changes_folds_ratios_and_determinism() -> None:
         synthetic_ratios=[0.0, 0.5, 1.0],
     )
 
-    # Same configuration must produce identical folds and synthetic samples.
+    # La stessa configurazione deve produrre fold e campioni sintetici identici.
     folds_a = generate_patient_folds(df_real, config=cfg_a, df_synth=df_synth)
     folds_b = generate_patient_folds(df_real, config=cfg_b, df_synth=df_synth)
 
@@ -319,13 +319,13 @@ def test_splitter_config_changes_folds_ratios_and_determinism() -> None:
         assert fa.val_real_patient_ids == fb.val_real_patient_ids
         assert fa.sampled_synthetic_by_ratio == fb.sampled_synthetic_by_ratio
 
-    # Fractional synthetic quotas must raise an error.
-    # With 50 patients and 3 folds, a training fold has 33 or 34 patients:
-    # 50% of 33 = 16.5, which is not a valid integer quota.
+    # Quote sintetiche frazionarie devono sollevare un errore.
+    # Con 50 pazienti e 3 fold, un fold di training ha 33 o 34 pazienti:
+    # il 50% di 33 = 16.5, che non è una quota intera valida.
     with pytest.raises(ValueError, match="not an integer count"):
         generate_patient_folds(df_real, config=cfg_changed, df_synth=df_synth)
 
-    # A valid 3-fold configuration must produce three folds.
+    # Una configurazione valida a 3 fold deve produrre tre fold.
     cfg_valid_3fold = _make_config(
         random_seed=99,
         n_splits=3,
@@ -343,14 +343,14 @@ def test_splitter_config_changes_folds_ratios_and_determinism() -> None:
         folds_3[0].train_real_patient_ids
     )
 
-    # Eligibility filtering must exclude synthetic samples with a validation parent.
+    # Il filtro di eleggibilità deve escludere i campioni sintetici con un genitore in validazione.
     eligible = get_eligible_synthetic_ids(
         df_synth,
         val_patient_ids={"PCNSL001"},
     )
     assert len(eligible) > 0
 
-    # Insufficient eligible synthetic samples must raise an error.
+    # Campioni sintetici eleggibili insufficienti devono sollevare un errore.
     with pytest.raises(
         ValueError,
         match="Insufficient leakage-free synthetic samples",
@@ -384,7 +384,7 @@ def test_splitter_rare_stratum_reported_and_invalid_pair_rejected() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Aggregator tests & config behavior changes
+# Test sull'aggregatore e sui cambiamenti di comportamento da configurazione
 # ---------------------------------------------------------------------------
 
 
@@ -413,7 +413,7 @@ def test_aggregator_strategies_sequence_order_and_timepoint_preservation() -> No
     assert per_seq_res.features.shape == (16, 4)
     assert per_seq_res.sequences == ["T1", "T1gd", "T2", "Flair"] * 4
 
-    # Changing configured sequence order changes concatenation block layout
+    # Modificare l'ordine configurato delle sequenze cambia il layout dei blocchi concatenati
     custom_order = ["Flair", "T2", "T1gd", "T1"]
     df_custom = _make_toy_real_df(
         n_patients=1, n_features=2, sequence_order=custom_order
@@ -422,7 +422,7 @@ def test_aggregator_strategies_sequence_order_and_timepoint_preservation() -> No
     custom_res = aggregate_sequences(df_custom, config=cfg_custom_concat)
     assert custom_res.sequence_order == tuple(custom_order)
     assert custom_res.features.shape == (2, 8)
-    # First 2 features come from "Flair" (s_idx=0 -> base value 0.0 + 0.1*f_idx)
+    # Le prime 2 feature provengono da "Flair" (s_idx=0 -> valore base 0.0 + 0.1*f_idx)
     np.testing.assert_allclose(
         custom_res.features[0, :2], np.array([0.0, 0.1], dtype=np.float32)
     )
@@ -442,7 +442,7 @@ def test_aggregator_missing_and_duplicate_sequences() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Scaler tests, epsilon behavior, and unknown sequence validation
+# Test sullo scaler, comportamento di epsilon e validazione di sequenze sconosciute
 # ---------------------------------------------------------------------------
 
 
@@ -450,7 +450,7 @@ def test_scaler_train_only_fit_epsilon_and_zero_variance_safety() -> None:
     df_train = _make_toy_real_df(n_patients=10, n_features=4)
     df_val = _make_toy_real_df(n_patients=3, n_features=4)
 
-    # Set f3 to constant 5.0 in train, and f2 to tiny spread (1e-5)
+    # Imposta f3 alla costante 5.0 nel train e f2 a una dispersione minima (1e-5)
     df_train["f3"] = 5.0
     df_val["f3"] = 999.0
     df_train["f2"] = np.linspace(0.0, 1e-5, len(df_train))
@@ -461,7 +461,7 @@ def test_scaler_train_only_fit_epsilon_and_zero_variance_safety() -> None:
     scaler_small = PerSequenceStandardScaler(cfg_small_eps).fit(df_train)
     scaler_large = PerSequenceStandardScaler(cfg_large_eps).fit(df_train)
 
-    # Larger epsilon treats small-std feature f2 as zero-variance -> scaled values become 0.0
+    # Un epsilon più grande tratta la feature f2 con std piccola come varianza nulla -> valori scalati a 0.0
     scaled_val_small = scaler_small.transform(df_val)
     scaled_val_large = scaler_large.transform(df_val)
     assert not np.allclose(scaled_val_small["f2"].to_numpy(), 0.0)
@@ -476,7 +476,7 @@ def test_scaler_train_only_fit_epsilon_and_zero_variance_safety() -> None:
     scaled_val_second = scaler_small.transform(df_val)
     pd.testing.assert_frame_equal(scaled_val_first, scaled_val_second)
 
-    # Mutating validation data and transforming it must not alter fitted scaler parameters
+    # Alterare e trasformare i dati di validazione non deve modificare i parametri fittati dello scaler
     df_val_perturbed = df_val.copy()
     df_val_perturbed["f0"] = df_val_perturbed["f0"] * 100.0 + 500.0
     _ = scaler_small.transform(df_val_perturbed)

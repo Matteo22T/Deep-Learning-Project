@@ -1,8 +1,44 @@
+"""
+Calcolo degli intervalli di confidenza (incertezza delle metriche).
+
+COSA FA QUESTO FILE:
+Su pochi pazienti (es. 50 reali) un singolo numero come AUC = 0.60 può cambiare molto
+se cambiano 2 o 3 pazienti. Questo modulo affianca a ogni metrica (AUC, F1, Accuracy)
+un intervallo di confidenza al 95% usando due metodi complementari:
+
+1) Student-t (`compute_student_t_ci`):
+   - Prende i punteggi dei singoli fold (es. i 5 fold esterni della CV) e misura quanto
+     il modello oscilla da un fold all'altro.
+   - È un intervallo descrittivo (non un test statistico esatto), perché i training set
+     dei fold si sovrappongono.
+
+2) Bootstrap stratificato sui pazienti (`compute_patient_bootstrap_ci`):
+   - Prende le predizioni aggregate a livello di paziente unico (1 riga per paziente).
+   - Ricampiona i pazienti con reinserimento molte volte (es. 2.000), mantenendo fissa
+     la proporzione tra positivi e negativi (`stratified=True`), e ricalcola la metrica
+     ogni volta per stimarne la variabilità.
+
+COME LEGGERE I RISULTATI (`ConfidenceInterval`):
+- `point_estimate`: il valore principale della metrica (media sui fold per Student-t,
+  valore globale OOF per il bootstrap).
+- `ci_low` e `ci_high`: gli estremi dell'intervallo al 95% (es. [0.33, 0.67]).
+  * Intervallo stretto -> stima più stabile e affidabile.
+  * Intervallo molto largo -> alta incertezza (tipico con pochi pazienti).
+  * Per l'AUC, se l'intervallo include 0.50 significa che non c'è evidenza statistica
+    che il modello faccia meglio del caso.
+  * Nel bootstrap sui percentili, con campioni piccoli, `point_estimate` può
+    occasionalmente cadere appena fuori da `[ci_low, ci_high]`: è normale e non viene
+    forzato artificialmente.
+- `n_valid` / `n_invalid`: quanti fold o ricampionamenti sono stati usati e quanti sono
+  stati scartati perché la metrica non era definita (NaN, es. una sola classe presente).
+  Se `n_invalid` è alto, l'intervallo va interpretato con cautela.
+"""
+
 from __future__ import annotations
 
-from dataclasses import dataclass
 import logging
-from typing import Callable, Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 
 import numpy as np
 from scipy import stats
@@ -11,31 +47,20 @@ from src.utils.reproducibility import create_rng
 
 logger = logging.getLogger(__name__)
 
-"""
-    this module provides functions for computing confidence intervals using two methods:
-        - Student-t: resume variance of metrics across folds
-        - Patient-level bootstrap: create repeated samples by resampling patients with replacement 
-        and estimate the distribution of a metric.
-    folds are not independent, so the Student-t interval is descriptive rather than an exact inferential guarantee.
-    bootstrap: the interval's endpoints do not necessarily contain the point estimate.
 
-    the differences with metrics.py is that here we try to quantify the uncertainty of the metrics
-"""
-
-# data class to hold the confidence interval information
 @dataclass(frozen=True)
 class ConfidenceInterval:
-    """Summary of a point estimate and confidence interval with validity counts.
-    
-        Attributes:
-            point_estimate (float): The point estimate of the metric.
-            ci_low (float): The lower bound of the confidence interval.
-            ci_high (float): The upper bound of the confidence interval.
-            confidence_level (float): The confidence level used for the interval.
-            n_valid (int): The number of valid (finite) values used to compute the interval
-            n_invalid (int): The number of invalid (non-finite) values excluded from the computation.
-            method (str): The method used to compute the confidence interval (e.g., "student_t_descriptive",
-            "patient_bootstrap").
+    """Riepilogo di stima puntuale, intervallo di confidenza e conteggi di validità.
+
+    Attributes:
+        point_estimate (float): Valore principale della metrica.
+        ci_low (float): Estremo inferiore dell'intervallo di confidenza.
+        ci_high (float): Estremo superiore dell'intervallo di confidenza.
+        confidence_level (float): Livello di confidenza (es. 0.95 per il 95%).
+        n_valid (int): Numero di valori validi (finiti) usati nel calcolo.
+        n_invalid (int): Numero di valori non validi (NaN/inf) esclusi dal calcolo.
+        method (str): Metodo usato ("student_t_descriptive", "stratified_patient_bootstrap"
+            o "patient_bootstrap").
     """
 
     point_estimate: float
@@ -47,7 +72,6 @@ class ConfidenceInterval:
     method: str
 
 
-# helper function to validate the confidence level input
 def _validate_confidence_level(confidence_level: float) -> float:
     if isinstance(confidence_level, bool) or not isinstance(
         confidence_level, (int, float)
@@ -61,27 +85,24 @@ def _validate_confidence_level(confidence_level: float) -> float:
     return level
 
 
+# Intervallo t di Student sui punteggi dei fold:
+# misura quanto varia la metrica tra un fold e l'altro (stabilità tra split).
 def compute_student_t_ci(
     values: Sequence[float] | np.ndarray,
     confidence_level: float = 0.95,
 ) -> ConfidenceInterval:
-    """Compute a Student-t confidence interval across fold-level metric values.
+    """
+    Calcola un intervallo di confidenza di Student-t sui valori della metrica a livello di fold.
 
-    Methodological note:
-    When applied to k-fold cross-validation scores, the Student-t interval is
-    supplementary and descriptive rather than an exact inferential guarantee,
-    because CV folds share overlapping training sets and their fold metrics are
-    not strictly independent observations.
+    Metodo:
+    Quando applicato ai punteggi della cross-validation a k-fold, l'intervallo
+    di Student-t è supplementare e descrittivo piuttosto che una garanzia inferenziale
+    esatta, perché i fold della CV condividono set di addestramento sovrapposti e i
+    valori della metrica a livello di fold non sono osservazioni strettamente indipendenti
 
-    Non-finite values (`NaN`, `inf`) are excluded and counted in `n_invalid`.
-    If fewer than 2 valid values exist, `ci_low` and `ci_high` are returned as
-    `NaN` explicitly.
-
-    Parameters:
-        values (Sequence[float] | np.ndarray): A 1D array of metric values
-            (e.g., fold-level scores).
-        confidence_level (float, optional): The desired confidence level for the
-            interval, strictly between 0 and 1. Default is 0.95.
+    Valori non finiti (`NaN`, `inf`) vengono esclusi e conteggiati in `n_invalid`.
+    Se esistono meno di 2 valori validi, `ci_low` e ` ci_high` vengono restituiti
+    esplicitamente come `NaN`.
     """
     level = _validate_confidence_level(confidence_level)
     arr = np.asarray(values, dtype=np.float64)
@@ -105,7 +126,6 @@ def compute_student_t_ci(
             method="student_t_descriptive",
         )
 
-    # compute mean, standard error, and Student-t critical value
     mean_val = float(np.mean(valid_vals))
     if n_valid < 2:
         logger.warning(
@@ -140,6 +160,8 @@ def compute_student_t_ci(
     )
 
 
+# Bootstrap sui pazienti unici (OOF):
+# ricampiona i pazienti N volte per stimare quanto è incerta la metrica sul campione.
 def compute_patient_bootstrap_ci(
     y_true: Sequence[int] | np.ndarray,
     y_prob: Sequence[float] | np.ndarray,
@@ -149,20 +171,22 @@ def compute_patient_bootstrap_ci(
     stratified: bool = True,
     random_state: int = 42,
 ) -> ConfidenceInterval:
-    """Compute a non-parametric percentile bootstrap CI by resampling unique patients.
+    """
+    Calcola un intervallo di confidenza bootstrap percentuale non parametrico
+    ricampionando i pazienti unici.
 
-    Inputs `y_true` and `y_prob` MUST already be aggregated at the unique-patient
-    level (1 entry per real patient, never timepoint-level or sequence-level rows).
+    Gli input `y_true` e `y_prob` DEVONO essere già aggregati a livello di paziente unico
+    (1 voce per paziente reale, mai righe a livello di punto temporale o sequenza).
 
-    When `stratified=True`, bootstrap indices are drawn with replacement within
-    each binary class (`0` and `1`), preserving the exact class counts of `y_true`
-    in every replicate.
+    Quando `stratified=True`, gli indici bootstrap vengono estratti con reinserimento all'interno
+    di ciascuna classe binaria (`0` e `1`), preservando i conteggi esatti delle classi di `y_true`
+    in ogni replicato.
 
     Note:
-    For skewed or discrete small-sample metrics, the original sample point
-    estimate is not guaranteed to fall inside the percentile interval
-    `[ci_low, ci_high]`; percentile bounds are reported directly without
-    artificial clamping around `point_estimate`.
+    Per metriche asimmetriche o discrete a campione piccolo, la stima puntuale del campione
+    originale non è garantita di cadere all'interno dell'intervallo percentile
+    `[ci_low, ci_high]`; i limiti percentili vengono riportati direttamente senza
+    forzatura artificiale attorno a `point_estimate`.
     """
     level = _validate_confidence_level(confidence_level)
     if (

@@ -10,33 +10,33 @@ from sklearn.preprocessing import StandardScaler
 
 from src.data.loader import extract_real_patient_id
 
-# Global plotting style settings for publication
+# Impostazioni globali di stile per i grafici da pubblicazione
 sns.set_theme(style="whitegrid", context="paper", font_scale=1.15)
 FIGURES_DIR = Path("results/figures")
 
 
 def _save_figure(fig: plt.Figure, filename: str, save: bool = True) -> None:
-    """Save the figure as a high-resolution JPEG (>= 300 DPI).
+    """Salva la figura in formato JPEG ad alta risoluzione (>= 300 DPI).
 
     Args:
-        fig: The matplotlib Figure object to save.
-        filename: Destination file name (e.g., 'Fig1_Target_Distribution.jpeg').
-        save: If True, writes the figure to FIGURES_DIR; otherwise skips saving.
+        fig: Oggetto Figure di matplotlib da salvare.
+        filename: Nome del file di destinazione (es. 'Fig1_Target_Distribution.jpeg').
+        save: Se True salva la figura in FIGURES_DIR, altrimenti salta il salvataggio.
     """
     if save:
         FIGURES_DIR.mkdir(parents=True, exist_ok=True)
         out_path = FIGURES_DIR / filename
         fig.savefig(out_path, format="jpeg", dpi=300, bbox_inches="tight")
-        print(f"✓ Figure saved to: {out_path}")
+        print(f"✓ Figura salvata in: {out_path}")
 
 
 def _get_feature_cols(df: pd.DataFrame) -> list[str]:
-    """Extract and return the 768 BrainIAC embedding feature column names (f0 ... f767)."""
+    """Estrae e restituisce i nomi delle 768 colonne di embedding BrainIAC (f0 ... f767)."""
     return [col for col in df.columns if col.startswith("f")]
 
 
 def _map_clinical_state(os_val: int, pfs_val: int) -> str:
-    """Map the (OS_1y, PFS_1y) binary outcome pair into one of the 3 valid clinical states."""
+    """Mappa la coppia binaria (OS_1y, PFS_1y) in uno dei 3 stati clinici validi."""
     if os_val == 0 and pfs_val == 0:
         return "Deceased/Prog. (OS=0, PFS=0)"
     elif os_val == 1 and pfs_val == 0:
@@ -47,23 +47,23 @@ def _map_clinical_state(os_val: int, pfs_val: int) -> str:
 
 
 # ==============================================================================
-# FIGURE 1: TARGET DISTRIBUTION AND LONGITUDINAL SCANS
+# FIGURA 1: DISTRIBUZIONE DEI TARGET E SCANSIONI LONGITUDINALI
 # ==============================================================================
 def plot_target_distribution(
     df_real_in: pd.DataFrame, df_synth: pd.DataFrame, save: bool = True
 ) -> plt.Figure:
-    """Generate Figure 1: Joint distribution of predictive targets (OS_1y, PFS_1y).
+    """Genera la Figura 1: distribuzione congiunta dei target (OS_1y, PFS_1y).
 
-    Plots the outcomes across the 50 real internal patients (stratified by
-    1 Scan vs 2 Scans) and across the 225 synthetic patients.
+    Mostra gli esiti sui 50 pazienti reali interni (distinti tra 1 scansione e
+    2 scansioni) e sui 225 pazienti sintetici.
 
     Args:
-        df_real_in: DataFrame containing real internal cohort scans.
-        df_synth: DataFrame containing synthetic cohort scans.
-        save: Whether to save the figure to disk.
+        df_real_in: DataFrame con le scansioni della coorte reale interna.
+        df_synth: DataFrame con le scansioni della coorte sintetica.
+        save: Indica se salvare la figura su disco.
 
     Returns:
-        The generated matplotlib Figure object.
+        L'oggetto matplotlib Figure generato.
     """
     state_order = [
         "Deceased/Prog. (OS=0, PFS=0)",
@@ -71,7 +71,7 @@ def plot_target_distribution(
         "Alive, No Prog. (OS=1, PFS=1)",
     ]
 
-    # 1. Aggregate at the unique real patient level (N=50)
+    # 1. Aggregazione a livello di paziente reale unico (N=50)
     df_real = df_real_in.copy()
     df_real["base_id"] = df_real["patient_id"].apply(extract_real_patient_id)
 
@@ -92,7 +92,7 @@ def plot_target_distribution(
         {1: "1 Scan", 2: "2 Scans"}
     )
 
-    # 2. Aggregate at the synthetic patient level (N=225)
+    # 2. Aggregazione a livello di paziente sintetico (N=225)
     synth_patients = (
         df_synth.groupby("patient_id")
         .agg(OS_1y=("OS_1y", "first"), PFS_1y=("PFS_1y", "first"))
@@ -103,7 +103,7 @@ def plot_target_distribution(
         for o, p in zip(synth_patients["OS_1y"], synth_patients["PFS_1y"])
     ]
 
-    # Create figure and subplots
+    # Crea figura e sottopannelli
     fig, axes = plt.subplots(1, 2, figsize=(13, 5.5))
     fig.suptitle(
         "Figure 1: Joint Distribution of Predictive Targets and Longitudinal Scans",
@@ -112,7 +112,7 @@ def plot_target_distribution(
         y=1.02,
     )
 
-    # --- Left Panel: Real Internal Patients (N=50) ---
+    # --- Pannello sinistro: pazienti reali interni (N=50) ---
     ax0 = axes[0]
     palette_scans = {"1 Scan": "#5975a4", "2 Scans": "#cc8963"}
     sns.countplot(
@@ -128,13 +128,13 @@ def plot_target_distribution(
     ax0.set_xlabel("")
     ax0.set_ylabel("Number of Patients", fontweight="bold")
     ax0.tick_params(axis="x", rotation=30)
-    # Extra vertical margin (22) so bar labels never collide with the legend
+    # Margine verticale extra (22) per evitare sovrapposizioni tra etichette e legenda
     ax0.set_ylim(0, 22)
 
     for container in ax0.containers:
         ax0.bar_label(container, fmt="%d", padding=3, fontsize=10)
 
-    # Clean legend placement at the upper center above the lowest bar (n=2)
+    # Posizionamento legenda in alto al centro sopra la barra più bassa (n=2)
     ax0.legend(
         title="Available Scans",
         loc="upper center",
@@ -143,7 +143,7 @@ def plot_target_distribution(
         edgecolor="#cccccc",
     )
 
-    # --- Right Panel: Synthetic Patients (N=225) ---
+    # --- Pannello destro: pazienti sintetici (N=225) ---
     ax1 = axes[1]
     sns.countplot(
         data=synth_patients,
@@ -167,30 +167,30 @@ def plot_target_distribution(
 
 
 # ==============================================================================
-# FIGURE 2: COSINE SIMILARITY AND HOST A vs DONOR B DOMINANCE
+# FIGURA 2: COSINE SIMILARITY E DOMINANZA HOST A vs DONOR B
 # ==============================================================================
 def plot_cosine_similarity_and_dominance(
     df_real_in: pd.DataFrame, df_synth: pd.DataFrame, save: bool = True
 ) -> tuple[plt.Figure, pd.DataFrame]:
-    """Generate Figure 2: Representation collinearity and ancestry dominance.
+    """Genera la Figura 2: collinearità delle rappresentazioni e dominanza dei genitori.
 
-    - Panel A: Heatmap of mean cosine similarity across the 4 MRI sequences.
-    - Panel B: Violin plot of inter-patient collinearity (~0.93 raw vs ~0.00 post z-score).
-    - Panel C: Violin plot of similarity between Synthetic and Host A (parenchyma) vs
-      Donor B (inpainted tumor) before and after sequence-specific z-score standardization.
+    - Pannello A: heatmap della cosine similarity media tra le 4 sequenze MRI.
+    - Pannello B: violin plot della collinearità tra pazienti (~0.93 grezzi vs ~0.00 post z-score).
+    - Pannello C: violin plot della similarità tra Sintetico e Host A (parenchima) vs
+      Donor B (tumore inpainted) prima e dopo standardizzazione z-score per sequenza.
 
     Args:
-        df_real_in: DataFrame containing real internal cohort scans.
-        df_synth: DataFrame containing synthetic cohort scans.
-        save: Whether to save the figure to disk.
+        df_real_in: DataFrame con le scansioni della coorte reale interna.
+        df_synth: DataFrame con le scansioni della coorte sintetica.
+        save: Indica se salvare la figura su disco.
 
     Returns:
-        A tuple of (matplotlib Figure, summary statistics DataFrame).
+        Tupla (matplotlib Figure, DataFrame con statistiche riassuntive).
     """
     feat_cols = _get_feature_cols(df_real_in)
     sequences = ["T1", "T1gd", "T2", "Flair"]
 
-    # 1. Compute inter-sequence similarity within the same real timepoint (63 timepoints)
+    # 1. Calcola la similarità tra sequenze dentro lo stesso timepoint reale (63 timepoint)
     seq_sim_matrix = np.zeros((4, 4))
     timepoints = df_real_in["patient_id"].unique()
     for tp in timepoints:
@@ -199,7 +199,7 @@ def plot_cosine_similarity_and_dominance(
         seq_sim_matrix += cosine_similarity(mat)
     seq_sim_matrix /= len(timepoints)
 
-    # 2. Sequence-specific Z-Score standardization fitted ONLY on the 50 unique real patients
+    # 2. Standardizzazione Z-Score per sequenza fittata SOLO sui 50 pazienti reali unici
     df_real = df_real_in.copy()
     df_real["base_id"] = df_real["patient_id"].apply(extract_real_patient_id)
 
@@ -207,7 +207,7 @@ def plot_cosine_similarity_and_dominance(
     df_synth_z = df_synth.copy()
 
     for seq in sequences:
-        # Average per unique patient on the specific sequence to avoid double-weighting the 13 longitudinal cases
+        # Media per paziente unico sulla sequenza per non pesare doppio i 13 casi longitudinali
         real_seq_unique = (
             df_real[df_real["sequence"] == seq].groupby("base_id")[feat_cols].mean()
         )
@@ -223,7 +223,7 @@ def plot_cosine_similarity_and_dominance(
             df_synth_z.loc[mask_s, feat_cols].to_numpy()
         )
 
-    # 3. Mean pooling across unique real patients (Raw vs Z-Score)
+    # 3. Mean pooling sui pazienti reali unici (Grezzi vs Post Z-Score)
     real_vec_raw = df_real.groupby("base_id")[feat_cols].mean()
     df_real_z["base_id"] = df_real["base_id"]
     real_vec_z = df_real_z.groupby("base_id")[feat_cols].mean()
@@ -235,7 +235,7 @@ def plot_cosine_similarity_and_dominance(
     inter_patient_raw_vals = sim_inter_raw[triu_idx]
     inter_patient_z_vals = sim_inter_z[triu_idx]
 
-    # 4. Compare Synthetic vs Host A and Donor B (at timepoint level, Mean Pooling)
+    # 4. Confronto Sintetico vs Host A e Donor B (a livello timepoint, Mean Pooling)
     tp_real_raw = df_real_in.groupby("patient_id")[feat_cols].mean()
     tp_real_z = df_real_z.groupby("patient_id")[feat_cols].mean()
 
@@ -247,13 +247,13 @@ def plot_cosine_similarity_and_dominance(
 
     for synth_id in tp_synth_raw.index:
         parts = synth_id.split("__")
-        host_tp = parts[0][1:]  # e.g., PCNSL041_baseline
-        donor_tp = parts[1][1:]  # e.g., PCNSL012_pre-bx
+        host_tp = parts[0][1:]  # es. PCNSL041_baseline
+        donor_tp = parts[1][1:]  # es. PCNSL012_pre-bx
 
         v_s_raw = tp_synth_raw.loc[synth_id].to_numpy().reshape(1, -1)
         v_s_z = tp_synth_z.loc[synth_id].to_numpy().reshape(1, -1)
 
-        # Fallback to base patient if the timepoint suffix differs
+        # Fallback sul paziente base se il suffisso del timepoint differisce
         host_key = (
             host_tp
             if host_tp in tp_real_raw.index
@@ -292,7 +292,7 @@ def plot_cosine_similarity_and_dominance(
         sim_host_z.append(float(cosine_similarity(v_s_z, v_a_z)[0, 0]))
         sim_donor_z.append(float(cosine_similarity(v_s_z, v_b_z)[0, 0]))
 
-    # Build the 3-panel figure
+    # Costruisce la figura a 3 pannelli
     fig, axes = plt.subplots(1, 3, figsize=(17, 5.2))
     fig.suptitle(
         "Figure 2: Representation Collinearity, Z-Score Effect, and Host A vs Donor B Dominance",
@@ -301,7 +301,7 @@ def plot_cosine_similarity_and_dominance(
         y=1.03,
     )
 
-    # Panel A: Intra-patient sequence similarity heatmap
+    # Pannello A: heatmap della similarità tra sequenze intra-paziente
     sns.heatmap(
         seq_sim_matrix,
         annot=True,
@@ -316,7 +316,7 @@ def plot_cosine_similarity_and_dominance(
     )
     axes[0].set_title("A. Intra-Patient Sequence Similarity (Raw)", fontweight="bold")
 
-    # Panel B: Inter-patient collinearity (Raw vs Z-Score)
+    # Pannello B: collinearità tra pazienti diversi (Grezzi vs Post Z-Score)
     df_collinearity = pd.DataFrame(
         {
             "Cosine Similarity": np.concatenate(
@@ -339,7 +339,7 @@ def plot_cosine_similarity_and_dominance(
     axes[1].set_title("B. Inter-Patient Collinearity (N=50 Real)", fontweight="bold")
     axes[1].set_xlabel("")
 
-    # Panel C: Synthetic vs Host A and Donor B
+    # Pannello C: Sintetico vs Host A e Donor B
     df_dom = pd.DataFrame(
         {
             "Cosine Similarity": sim_host_raw
@@ -373,7 +373,7 @@ def plot_cosine_similarity_and_dominance(
     plt.tight_layout()
     _save_figure(fig, "Fig2_Cosine_Similarity_and_Dominance.jpeg", save=save)
 
-    # Summary table for reporting and notebook inspection
+    # Tabella riassuntiva per reportistica e controllo in notebook
     summary_df = pd.DataFrame(
         {
             "Metric / Comparison": [
@@ -406,7 +406,7 @@ def plot_cosine_similarity_and_dominance(
 
 
 # ==============================================================================
-# FIGURE 3: LATENT SPACE GEOMETRY (PCA & UMAP) AND DOMAIN SHIFT
+# FIGURA 3: GEOMETRIA DELLO SPAZIO LATENTE (PCA & UMAP) E DOMAIN SHIFT
 # ==============================================================================
 def plot_latent_space_projections(
     df_real_in: pd.DataFrame,
@@ -416,22 +416,22 @@ def plot_latent_space_projections(
     save: bool = True,
     random_state: int = 42,
 ) -> plt.Figure:
-    """Generate Figure 3: 2D latent space projections and domain shift inspection.
+    """Genera la Figura 3: proiezioni 2D dello spazio latente e verifica del domain shift.
 
-    Computes 2D PCA and UMAP (with t-SNE fallback) post-standardization across
-    the Internal Cohort (50), Synthetic Cohort (225), and External Cohort (12).
-    The top row is colored by Cohort; the bottom row is colored by Clinical State.
+    Calcola PCA 2D e UMAP (con fallback a t-SNE) dopo standardizzazione sulle tre coorti:
+    Interna Reale (50), Sintetica (225) ed Esterna Reale (12).
+    La riga in alto è colorata per Coorte; la riga in basso per Stato Clinico.
 
     Args:
-        df_real_in: DataFrame containing real internal cohort scans.
-        df_synth: DataFrame containing synthetic cohort scans.
-        df_real_out: DataFrame containing real external cohort scans.
-        df_gt: Optional ground truth DataFrame for external cohort labels.
-        save: Whether to save the figure to disk.
-        random_state: Seed for reproducible dimensionality reduction.
+        df_real_in: DataFrame con le scansioni della coorte reale interna.
+        df_synth: DataFrame con le scansioni della coorte sintetica.
+        df_real_out: DataFrame con le scansioni della coorte reale esterna.
+        df_gt: DataFrame opzionale con le etichette ground truth della coorte esterna.
+        save: Indica se salvare la figura su disco.
+        random_state: Seed per la riproducibilità della riduzione dimensionale.
 
     Returns:
-        The generated matplotlib Figure object.
+        L'oggetto matplotlib Figure generato.
     """
     feat_cols = _get_feature_cols(df_real_in)
     sequences = ["T1", "T1gd", "T2", "Flair"]
@@ -445,7 +445,7 @@ def plot_latent_space_projections(
     df_e = df_real_out.copy()
     df_e["base_id"] = df_e["patient_id"].apply(extract_real_patient_id)
 
-    # 1. Sequence-specific Z-Score fitted EXCLUSIVELY on the 50 unique real internal patients
+    # 1. Z-Score per sequenza fittato ESCLUSIVAMENTE sui 50 pazienti reali interni unici
     for seq in sequences:
         real_seq_unique = (
             df_r[df_r["sequence"] == seq].groupby("base_id")[feat_cols].mean()
@@ -458,7 +458,7 @@ def plot_latent_space_projections(
                 df_curr.loc[mask, feat_cols].to_numpy()
             )
 
-    # 2. Mean pooling across sequences per unique patient (50 Real, 225 Synthetic, 12 External)
+    # 2. Mean pooling tra sequenze per paziente unico (50 Reali, 225 Sintetici, 12 Esterni)
     X_real = df_r.groupby("base_id")[feat_cols].mean()
     y_real = df_r.groupby("base_id")[["OS_1y", "PFS_1y"]].first()
 
@@ -476,20 +476,20 @@ def plot_latent_space_projections(
     else:
         ext_states = ["External Unlabeled"] * len(X_ext)
 
-    # 3. Fit PCA ONLY on the 50 unique real internal patients and project all cohorts
+    # 3. Fit della PCA SOLO sui 50 pazienti reali interni e proiezione di tutte le coorti
     pca = PCA(n_components=2, random_state=random_state)
     pca_real = pca.fit_transform(X_real.to_numpy())
     pca_synth = pca.transform(X_synth.to_numpy())
     pca_ext = pca.transform(X_ext.to_numpy())
     var_exp = pca.explained_variance_ratio_ * 100
 
-    # 4. UMAP (or t-SNE fallback) to visualize local manifold topology
+    # 4. UMAP (o fallback t-SNE) per visualizzare la topologia locale del manifold
     X_all = np.vstack([X_real.to_numpy(), X_synth.to_numpy(), X_ext.to_numpy()])
     try:
-        import umap
+        import umap  # ty: ignore[import-not-found]
 
         reducer = umap.UMAP(n_neighbors=15, min_dist=0.15, random_state=random_state)
-        # Joint manifold fit across all cohorts for topological inspection
+        # Fit congiunto del manifold su tutte le coorti per ispezione topologica
         emb_2d = reducer.fit_transform(X_all)
         method_name = "UMAP"
     except ImportError:
@@ -501,7 +501,7 @@ def plot_latent_space_projections(
         emb_2d = reducer.fit_transform(X_all)
         method_name = "t-SNE"
 
-    # Construct plotting DataFrame
+    # Costruisce il DataFrame per i grafici
     cohorts = (
         ["Real Internal (N=50)"] * len(X_real)
         + ["Synthetic (N=225)"] * len(X_synth)
@@ -552,7 +552,7 @@ def plot_latent_space_projections(
         "Alive, No Prog. (OS=1, PFS=1)": "#1b9e77",
     }
 
-    # Layering order to highlight internal and external real patients over the synthetic cloud
+    # Ordine di sovrapposizione per mettere in evidenza i pazienti reali sulla nuvola sintetica
     for ax, (x_col, y_col, title) in zip(
         axes[0],
         [
@@ -591,7 +591,7 @@ def plot_latent_space_projections(
         ax.set_ylabel(y_col)
         ax.legend(title="Cohort", loc="best", frameon=True)
 
-    # Bottom row: colored by Clinical State
+    # Riga inferiore: colorata per Stato Clinico
     for ax, (x_col, y_col, title) in zip(
         axes[1],
         [

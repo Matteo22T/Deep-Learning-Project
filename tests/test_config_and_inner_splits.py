@@ -7,8 +7,8 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 import pytest
-import yaml
 from sklearn.model_selection import StratifiedKFold
+import yaml
 
 from src.data.loader import extract_real_patient_id
 from src.data.splitter import generate_inner_patient_splits, generate_patient_folds
@@ -17,10 +17,10 @@ from src.preprocessing.scaler import PerSequenceStandardScaler
 from src.utils.config import ConfigLoader
 
 
-# Note on Option B longitudinal observations:
-# Baseline and pre-bx scans are kept as separate observations rather than
-# averaged across timepoints. Patients with two timepoints therefore contribute
-# more rows to scaler fitting and downstream model training.
+# Nota metodologica sulle osservazioni longitudinali (Opzione B):
+# Le scansioni baseline e pre-bx vengono mantenute come osservazioni separate
+# anziché mediate tra timepoint. I pazienti con due timepoint contribuiscono
+# quindi con più righe al fit dello scaler e al training del modello.
 
 
 def _make_toy_real_df(
@@ -29,7 +29,7 @@ def _make_toy_real_df(
     n_features: int = 6,
     n_longitudinal: int = 13,
 ) -> pd.DataFrame:
-    """Create a synthetic toy internal cohort with configurable rare-stratum count."""
+    """Crea una coorte interna sintetica di prova con numero configurabile di strati rari."""
     seqs = ("T1", "T1gd", "T2", "Flair")
     n_neg = min(20, max(1, (n_patients - n_rare) // 2))
     rows: list[dict[str, object]] = []
@@ -53,7 +53,7 @@ def _make_toy_real_df(
                     "PFS_1y": pfs_val,
                 }
                 for f_idx in range(n_features):
-                    # Sequence-dependent offset & scale so scaling before aggregation is distinct
+                    # Offset e scala dipendenti dalla sequenza per distinguere lo scaling pre-aggregazione
                     rec[f"f{f_idx}"] = float(
                         (s_idx + 1) * 100.0 + idx * (s_idx + 1.5) + 0.25 * f_idx
                     )
@@ -64,16 +64,18 @@ def _make_toy_real_df(
 def _filter_by_base_patients(
     df: pd.DataFrame, base_patient_ids: tuple[str, ...]
 ) -> pd.DataFrame:
+    """Filtra il DataFrame mantenendo solo i pazienti base specificati."""
     base_ids = df["patient_id"].astype(str).apply(extract_real_patient_id)
     return df.loc[base_ids.isin(base_patient_ids)].copy()
 
 
 # ---------------------------------------------------------------------------
-# Configuration backward compatibility & validation tests
+# Test di retrocompatibilità e validazione della configurazione YAML
 # ---------------------------------------------------------------------------
 
 
 def test_config_preprocessing_yaml_backward_compatibility() -> None:
+    """Verifica che il vecchio config_preprocessing.yaml continui a caricarsi correttamente."""
     cfg = ConfigLoader("configs/config_preprocessing.yaml").get_config()
     assert cfg.experiment.name == "pcnsl_survival_milestone3"
     assert cfg.experiment.random_seed == 42
@@ -92,6 +94,7 @@ def test_config_preprocessing_yaml_backward_compatibility() -> None:
 
 
 def test_experiment_config_yaml_loading_and_nested_access() -> None:
+    """Verifica il caricamento di experiment_config.yaml e l'accesso ai parametri annidati."""
     cfg = ConfigLoader("configs/experiment_config.yaml").get_config()
     assert cfg.experiment.random_seed == 42
     assert cfg.experiment.targets == ["OS_1y", "PFS_1y"]
@@ -110,10 +113,10 @@ def test_experiment_config_yaml_loading_and_nested_access() -> None:
     assert cfg.tuning.inner_n_splits == 4
     assert cfg.tuning.inner_seed_stride == 100
     assert cfg.tuning.selection_metric == "roc_auc"
-    assert cfg.tuning.tie_breaker_metrics == ["pr_auc", "brier_score"]
+    assert cfg.tuning.tie_breaker_metrics == ["f1", "accuracy"]
     assert cfg.tuning.refit_epoch_strategy == "median_best_epoch"
     assert cfg.tuning.search_space.aggregation_strategies == ["mean", "concat"]
-    # Model and training sections hold the starting values of the MLP
+    # Le sezioni model e training contengono i valori iniziali dell'MLP
     assert cfg.model.architecture == "mlp"
     assert cfg.model.hidden_units == [64, 32]
     assert cfg.training.optimizer == "adam"
@@ -121,9 +124,10 @@ def test_experiment_config_yaml_loading_and_nested_access() -> None:
 
 
 def test_experiment_config_validation_rejects_invalid_values(tmp_path: Path) -> None:
+    """Verifica che ConfigLoader rifiuti soglie, split, strategie, target e metriche non valide."""
     base_yaml = Path("configs/experiment_config.yaml").read_text(encoding="utf-8")
 
-    # Invalid decision threshold (>= 1.0)
+    # Soglia decisionale non valida (>= 1.0)
     bad_thresh = tmp_path / "bad_thresh.yaml"
     bad_thresh.write_text(
         base_yaml.replace("decision_threshold: 0.5", "decision_threshold: 1.0"),
@@ -132,7 +136,7 @@ def test_experiment_config_validation_rejects_invalid_values(tmp_path: Path) -> 
     with pytest.raises(ValueError, match="decision_threshold"):
         ConfigLoader(bad_thresh)
 
-    # Invalid inner_n_splits (< 2)
+    # Numero di fold interni non valido (< 2)
     bad_inner = tmp_path / "bad_inner.yaml"
     bad_inner.write_text(
         base_yaml.replace("inner_n_splits: 4", "inner_n_splits: 1"),
@@ -141,7 +145,7 @@ def test_experiment_config_validation_rejects_invalid_values(tmp_path: Path) -> 
     with pytest.raises(ValueError, match="inner_n_splits"):
         ConfigLoader(bad_inner)
 
-    # Disallowed aggregation strategy in tuning search space (per_sequence postponed)
+    # Strategia di aggregazione non ammessa nello spazio di tuning
     bad_agg = tmp_path / "bad_agg.yaml"
     bad_agg.write_text(
         base_yaml.replace("      - concat", "      - per_sequence"),
@@ -150,7 +154,7 @@ def test_experiment_config_validation_rejects_invalid_values(tmp_path: Path) -> 
     with pytest.raises(ValueError, match="aggregation_strategies"):
         ConfigLoader(bad_agg)
 
-    # Invalid target name
+    # Nome di target non valido
     bad_target = tmp_path / "bad_target.yaml"
     bad_target.write_text(
         base_yaml.replace("    - PFS_1y", "    - INVALID_TARGET"),
@@ -159,7 +163,16 @@ def test_experiment_config_validation_rejects_invalid_values(tmp_path: Path) -> 
     with pytest.raises(ValueError, match="experiment.targets"):
         ConfigLoader(bad_target)
 
-    # Non-mapping model section
+    # Metrica di tie-breaker non più ammessa (es. pr_auc rimossa dal progetto)
+    bad_metric = tmp_path / "bad_metric.yaml"
+    bad_metric.write_text(
+        base_yaml.replace("    - f1", "    - pr_auc"),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="tie_breaker_metrics"):
+        ConfigLoader(bad_metric)
+
+    # Sezione model non valida (non è un dizionario)
     bad_model = tmp_path / "bad_model.yaml"
     bad_model_data = yaml.safe_load(base_yaml)
     bad_model_data["model"] = "invalid_string"
@@ -169,11 +182,12 @@ def test_experiment_config_validation_rejects_invalid_values(tmp_path: Path) -> 
 
 
 # ---------------------------------------------------------------------------
-# Inner patient-level splitting & rare-stratum tests
+# Test sugli split interni a livello paziente e sulla gestione dello strato raro
 # ---------------------------------------------------------------------------
 
 
 def test_inner_splits_isolation_longitudinal_grouping_and_determinism() -> None:
+    """Verifica isolamento tra fold, raggruppamento dei timepoint longitudinali e determinismo."""
     cfg = ConfigLoader("configs/experiment_config.yaml").get_config()
     df_real = _make_toy_real_df(n_patients=50, n_rare=2, n_longitudinal=13)
 
@@ -207,7 +221,7 @@ def test_inner_splits_isolation_longitudinal_grouping_and_determinism() -> None:
             assert inner_train_set.isdisjoint(outer_val_set)
             assert inner_val_set.isdisjoint(outer_val_set)
 
-            # Longitudinal timepoints stay strictly inside their patient's inner fold
+            # I timepoint longitudinali restano sempre nel fold interno del proprio paziente
             for tp_id in inner_fold.train_real_timepoint_ids:
                 assert extract_real_patient_id(tp_id) in inner_train_set
             for tp_id in inner_fold.val_real_timepoint_ids:
@@ -215,7 +229,7 @@ def test_inner_splits_isolation_longitudinal_grouping_and_determinism() -> None:
 
             all_inner_val_patients.extend(inner_fold.val_real_patient_ids)
 
-        # Every outer-train patient appears in inner validation exactly once
+        # Ogni paziente del training esterno compare in validazione interna esattamente una volta
         assert sorted(all_inner_val_patients) == sorted(outer_train_set)
 
 
@@ -223,10 +237,9 @@ def test_inner_splits_isolation_longitudinal_grouping_and_determinism() -> None:
 def test_inner_splits_rare_stratum_warnings_and_stratification_preserved(
     n_rare: int, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """Verifica i warning sullo strato raro (OS=1, PFS=0) mantenendo lo StratifiedKFold."""
     cfg = ConfigLoader("configs/experiment_config.yaml").get_config()
-    df_outer_train = _make_toy_real_df(
-        n_patients=40, n_rare=n_rare, n_longitudinal=10
-    )
+    df_outer_train = _make_toy_real_df(n_patients=40, n_rare=n_rare, n_longitudinal=10)
 
     with caplog.at_level(logging.WARNING, logger="src.data.splitter"):
         inner_folds = generate_inner_patient_splits(
@@ -234,7 +247,7 @@ def test_inner_splits_rare_stratum_warnings_and_stratification_preserved(
         )
 
     assert len(inner_folds) == 4
-    # StratifiedKFold must be used even when n_rare == 0, 1, or 2
+    # StratifiedKFold deve essere usato anche quando n_rare vale 0, 1 o 2
     assert all(f.used_stratified_split for f in inner_folds)
     assert any("rare stratum (OS=1, PFS=0)" in rec.message for rec in caplog.records)
 
@@ -247,6 +260,7 @@ def test_inner_splits_rare_stratum_warnings_and_stratification_preserved(
 def test_inner_splits_fallback_when_stratified_kfold_raises(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """Verifica il fallback a KFold non stratificato se StratifiedKFold solleva ValueError."""
     cfg = ConfigLoader("configs/experiment_config.yaml").get_config()
     df_outer_train = _make_toy_real_df(n_patients=16, n_rare=1, n_longitudinal=4)
 
@@ -273,7 +287,7 @@ def test_inner_splits_fallback_when_stratified_kfold_raises(
 
 
 # ---------------------------------------------------------------------------
-# Inner-fold scaler isolation & pre-aggregation scaling tests
+# Test di isolamento dello scaler nei fold interni e scaling pre-aggregazione
 # ---------------------------------------------------------------------------
 
 
@@ -281,12 +295,17 @@ def test_inner_splits_fallback_when_stratified_kfold_raises(
 def test_inner_fold_scaler_isolation_and_pre_aggregation_scaling(
     strategy: str,
 ) -> None:
+    """Verifica che lo scaler dipenda solo dal training interno e preceda l'aggregazione."""
     cfg = ConfigLoader("configs/experiment_config.yaml").get_config()
     cfg.preprocessing.aggregation.strategy = strategy
 
-    df_real = _make_toy_real_df(n_patients=50, n_rare=2, n_features=6, n_longitudinal=13)
+    df_real = _make_toy_real_df(
+        n_patients=50, n_rare=2, n_features=6, n_longitudinal=13
+    )
     outer_fold = generate_patient_folds(df_real, config=cfg, df_synth=None)[0]
-    df_outer_train = _filter_by_base_patients(df_real, outer_fold.train_real_patient_ids)
+    df_outer_train = _filter_by_base_patients(
+        df_real, outer_fold.train_real_patient_ids
+    )
     inner_fold = generate_inner_patient_splits(
         df_outer_train, config=cfg, outer_fold_idx=outer_fold.fold_idx
     )[0]
@@ -294,7 +313,7 @@ def test_inner_fold_scaler_isolation_and_pre_aggregation_scaling(
     feat_cols = [f"f{i}" for i in range(6)]
     base_ids_all = df_real["patient_id"].astype(str).apply(extract_real_patient_id)
 
-    # 1. Baseline scaler fitted strictly on unchanged inner_train
+    # 1. Scaler di riferimento fittato esclusivamente su inner_train originale
     df_inner_train_orig = _filter_by_base_patients(
         df_real, inner_fold.train_real_patient_ids
     )
@@ -304,7 +323,7 @@ def test_inner_fold_scaler_isolation_and_pre_aggregation_scaling(
         for seq, st in baseline_scaler._stats_by_seq.items()
     }
 
-    # 2. Mutating inner_val must not alter fitted per-sequence means/stds
+    # 2. Alterare inner_val non deve cambiare medie e deviazioni standard dello scaler
     df_mutated_inner_val = df_real.copy()
     mask_inner_val = base_ids_all.isin(inner_fold.val_real_patient_ids)
     df_mutated_inner_val.loc[mask_inner_val, feat_cols] = (
@@ -321,7 +340,7 @@ def test_inner_fold_scaler_isolation_and_pre_aggregation_scaling(
         np.testing.assert_allclose(st_m.scale, scale_b)
         np.testing.assert_array_equal(st_m.zero_variance_mask, mask_b)
 
-    # 3. Mutating outer_val must not alter fitted per-sequence means/stds
+    # 3. Alterare outer_val non deve cambiare medie e deviazioni standard dello scaler
     df_mutated_outer_val = df_real.copy()
     mask_outer_val = base_ids_all.isin(outer_fold.val_real_patient_ids)
     df_mutated_outer_val.loc[mask_outer_val, feat_cols] = (
@@ -338,7 +357,7 @@ def test_inner_fold_scaler_isolation_and_pre_aggregation_scaling(
         np.testing.assert_allclose(st_m.scale, scale_b)
         np.testing.assert_array_equal(st_m.zero_variance_mask, mask_b)
 
-    # 4. Verify scaling occurs BEFORE sequence aggregation for both mean and concat
+    # 4. Verifica che lo scaling avvenga PRIMA dell'aggregazione sia per mean sia per concat
     df_inner_val_orig = _filter_by_base_patients(
         df_real, inner_fold.val_real_patient_ids
     )
@@ -347,10 +366,13 @@ def test_inner_fold_scaler_isolation_and_pre_aggregation_scaling(
     agg_unscaled = aggregate_sequences(df_inner_val_orig, config=cfg)
 
     expected_dim = 6 if strategy == "mean" else 24
-    assert agg_scaled.features.shape == (len(inner_fold.val_real_timepoint_ids), expected_dim)
+    assert agg_scaled.features.shape == (
+        len(inner_fold.val_real_timepoint_ids),
+        expected_dim,
+    )
     assert not np.allclose(agg_scaled.features, agg_unscaled.features)
 
-    # Check exact numerical match against manual per-sequence Z-score followed by aggregation
+    # Confronto numerico esatto con Z-score manuale per sequenza seguito da aggregazione
     first_tp = agg_scaled.patient_ids[0]
     tp_rows = df_inner_val_orig[df_inner_val_orig["patient_id"] == first_tp]
     manual_per_seq = []
@@ -366,4 +388,6 @@ def test_inner_fold_scaler_isolation_and_pre_aggregation_scaling(
         if strategy == "mean"
         else np.concatenate(manual_per_seq, axis=0)
     )
-    np.testing.assert_allclose(agg_scaled.features[0], expected_first, rtol=1e-5, atol=1e-5)
+    np.testing.assert_allclose(
+        agg_scaled.features[0], expected_first, rtol=1e-5, atol=1e-5
+    )
