@@ -185,9 +185,9 @@ class ConfigLoader:
         if not isinstance(agg, dict):
             raise ValueError("Missing or invalid 'preprocessing.aggregation' section.")
         strategy = agg.get("strategy")
-        if strategy not in ("mean", "concat", "per_sequence"):
+        if strategy not in ("mean", "concat", "per_sequence", "tokens"):
             raise ValueError(
-                f"Invalid aggregation strategy {strategy!r}; expected 'mean', 'concat', or 'per_sequence'."
+                f"Invalid aggregation strategy {strategy!r}; expected 'mean', 'concat', 'per_sequence', or 'tokens'."
             )
         if not isinstance(agg.get("strict_sequences"), bool):
             raise ValueError(
