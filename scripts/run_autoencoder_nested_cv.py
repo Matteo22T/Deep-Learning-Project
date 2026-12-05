@@ -122,7 +122,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--synth-file",
         type=str,
-        default="synthetic_only.csv",
+        default="synthetic_with_labels.csv",
         help="Nome del file sintetico dentro --data-dir.",
     )
     parser.add_argument(

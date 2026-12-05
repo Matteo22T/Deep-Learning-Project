@@ -57,7 +57,7 @@ cmd = [
     "--real-file",
     "real_with_labels.csv",
     "--synth-file",
-    "synthetic_only.csv",
+    "synthetic_with_labels.csv",
     "--attention-modes",
     "both",
     "--synthetic-ratio",
