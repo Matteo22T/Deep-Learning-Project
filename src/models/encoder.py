@@ -20,8 +20,9 @@ from typing import Any
 
 from tensorflow import keras  # ty: ignore[missing-module-member]
 
+
 # helper per garantire che il regolarizzatore L2 sia None se l2=0.0, altrimenti L2(l2)
-def _make_l2_regularizer(l2: float) -> keras.regularizers.Regularizer | None:
+def make_l2_regularizer(l2: float) -> keras.regularizers.Regularizer | None:
     """Restituisce un regolarizzatore L2 se `l2 > 0`, altrimenti None."""
     if l2 > 0.0:
         return keras.regularizers.L2(l2)
@@ -47,7 +48,9 @@ class SequencePositionalEmbedding(keras.layers.Layer):
                 f"num_sequences deve essere un intero > 0, ricevuto {num_sequences!r}."
             )
         if isinstance(d_model, bool) or not isinstance(d_model, int) or d_model <= 0:
-            raise ValueError(f"d_model deve essere un intero > 0, ricevuto {d_model!r}.")
+            raise ValueError(
+                f"d_model deve essere un intero > 0, ricevuto {d_model!r}."
+            )
         self.num_sequences = num_sequences
         self.d_model = d_model
         self.pos_emb: Any = None
@@ -55,8 +58,8 @@ class SequencePositionalEmbedding(keras.layers.Layer):
     def build(self, input_shape: Any) -> None:
         # Inizializzazione piccola (stddev=0.02) per non sovrastare
         # gli embedding normalizzati all'inizio del training:
-        # gli output del LayerNormalization precedente hanno varianza = 1.0; 
-        # inizializzare l'embedding di sequenza con deviazione standard piccola 
+        # gli output del LayerNormalization precedente hanno varianza = 1.0;
+        # inizializzare l'embedding di sequenza con deviazione standard piccola
         # fa sì che all'epoca 0 il segnale non venga coperto dal rumore casuale.
         self.pos_emb = self.add_weight(
             name="sequence_embeddings",
@@ -80,6 +83,7 @@ class SequencePositionalEmbedding(keras.layers.Layer):
             }
         )
         return config
+
 
 # helper per validare gli argomenti dell'Encoder prima di costruirlo
 def _validate_encoder_args(
@@ -234,7 +238,7 @@ def build_encoder(
         ├───────────────────────────────┼───────────────────────────┼─────────────────┼────────────────────────────┤
         │ latent_z (Dense)              │ (None, 32)                │          16,416 │ bottleneck_dropout[0][0]   │
         └───────────────────────────────┴───────────────────────────┴─────────────────┴────────────────────────────┘
-    
+
         ========================= attention_on=True =========================
         Model: "mri_encoder"
         ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
@@ -288,7 +292,7 @@ def build_encoder(
         ├───────────────────────────────┼───────────────────────────┼─────────────────┼────────────────────────────┤
         │ latent_z (Dense)              │ (None, 32)                │          16,416 │ bottleneck_dropout[0][0]   │
         └───────────────────────────────┴───────────────────────────┴─────────────────┴────────────────────────────┘
-           
+
 
     """
     n_sequences, n_features = _validate_encoder_args(
@@ -313,13 +317,11 @@ def build_encoder(
         d_model,
         activation=None,
         use_bias=False,
-        kernel_regularizer=_make_l2_regularizer(l2),
+        kernel_regularizer=make_l2_regularizer(l2),
         name="token_projection",
     )(inputs)
     # epsilon è piccolo per evitare divisione per zero in caso di varianza nulla (batch costante).
     x = keras.layers.LayerNormalization(epsilon=1e-6, name="token_projection_ln")(x)
-
-
 
     # 2. Aggiungiamo l'embedding di posizione: (batch, 4, d_model) -> (batch, 4, d_model)
     x = SequencePositionalEmbedding(
@@ -338,7 +340,7 @@ def build_encoder(
             num_heads=num_heads,
             key_dim=key_dim,
             dropout=dropout,
-            kernel_regularizer=_make_l2_regularizer(l2),
+            kernel_regularizer=make_l2_regularizer(l2),
             name="mri_self_attention",
         )(attn_in, attn_in)
         if dropout > 0.0:
@@ -354,7 +356,7 @@ def build_encoder(
     ffn_out = keras.layers.Dense(
         ff_dim,
         activation="gelu",
-        kernel_regularizer=_make_l2_regularizer(l2),
+        kernel_regularizer=make_l2_regularizer(l2),
         name="ffn_expand",
     )(ffn_in)
     if dropout > 0.0:
@@ -362,7 +364,7 @@ def build_encoder(
     ffn_out = keras.layers.Dense(
         d_model,
         activation=None,
-        kernel_regularizer=_make_l2_regularizer(l2),
+        kernel_regularizer=make_l2_regularizer(l2),
         name="ffn_project",
     )(ffn_out)
     if dropout > 0.0:
@@ -380,9 +382,8 @@ def build_encoder(
     latent_z = keras.layers.Dense(
         latent_dim,
         activation=latent_activation,
-        kernel_regularizer=_make_l2_regularizer(l2),
+        kernel_regularizer=make_l2_regularizer(l2),
         name="latent_z",
     )(x)
 
     return keras.Model(inputs=inputs, outputs=latent_z, name=name)
-

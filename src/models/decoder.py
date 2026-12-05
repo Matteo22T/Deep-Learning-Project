@@ -23,7 +23,7 @@ from tensorflow import keras  # ty: ignore[missing-module-member]
 # Il layer e l'helper L2 vengono riusati dall'encoder, così le due metà
 # dell'autoencoder seguono le stesse convenzioni (e potranno essere unite in
 # autoencoder.py senza duplicazioni).
-from src.models.encoder import SequencePositionalEmbedding, _make_l2_regularizer
+from src.models.encoder import SequencePositionalEmbedding, make_l2_regularizer
 
 
 def _is_positive_int(value: object) -> bool:
@@ -137,7 +137,7 @@ def build_decoder(
     x = keras.layers.Dense(
         n_sequences * d_model,
         activation="gelu",
-        kernel_regularizer=_make_l2_regularizer(l2),
+        kernel_regularizer=make_l2_regularizer(l2),
         name="latent_expand",
     )(inputs)
     if dropout > 0.0:
@@ -167,7 +167,7 @@ def build_decoder(
     outputs = keras.layers.Dense(
         n_features,
         activation=None,
-        kernel_regularizer=_make_l2_regularizer(l2),
+        kernel_regularizer=make_l2_regularizer(l2),
         name="token_reconstruction",
     )(x)
 

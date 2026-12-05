@@ -83,3 +83,71 @@ training:
     monitor: val_loss
     patience: 20
     restore_best_weights: true
+
+autoencoder:
+  aggregation_strategy: tokens
+  # Varianti di ablazione da confrontare sugli stessi fold della baseline
+  attention_modes:
+    - false
+    - true
+
+  architecture:
+    d_model: 128
+    latent_dim: 32
+    attention_on: true
+    num_heads: 4
+    ff_multiplier: 2
+    encoder_dropout: 0.2
+    decoder_dropout: 0.2
+    l2: 1.0e-4
+    latent_activation: null
+
+  phase1:
+    # Se true, unisce i pazienti reali di training (senza etichette) ai sintetici eleggibili
+    include_real_train_unlabeled: false
+    # Quota dei dati di Fase 1 tenuta come validazione interna solo per l'early stopping della MSE
+    val_fraction: 0.15
+    optimizer: adam
+    learning_rate: 1.0e-3
+    clipnorm: 1.0
+    batch_size: 32
+    max_epochs: 150
+    early_stopping:
+      monitor: val_loss
+      patience: 15
+      restore_best_weights: true
+
+  phase2:
+    freeze_encoder: true
+    hidden_units:
+      - 32
+    activation: relu
+    dropout: 0.3
+    l2: 1.0e-3
+    optimizer: adam
+    learning_rate: 1.0e-3
+    clipnorm: null
+    loss_weights:
+      OS_1y: 1.0
+      PFS_1y: 1.0
+    batch_size: 16
+    max_epochs: 200
+    early_stopping:
+      monitor: val_loss
+      patience: 20
+      restore_best_weights: true
+
+  search_space:
+    latent_dim:
+      - 16
+      - 32
+      - 64
+    clf_hidden_units:
+      - []
+      - [32]
+    clf_dropout:
+      - 0.3
+      - 0.5
+    clf_l2:
+      - 1.0e-3
+      - 1.0e-2

@@ -22,6 +22,7 @@ _ALLOWED_TARGETS = {"OS_1y", "PFS_1y"}
 # Solo le tre metriche scelte per il progetto (tutte da massimizzare)
 _ALLOWED_TUNING_METRICS = {"roc_auc", "f1", "accuracy"}
 _ALLOWED_TUNING_AGGREGATIONS = {"mean", "concat"}
+_ALLOWED_OPTIMIZERS = {"adam", "rmsprop"}
 
 
 def _is_strict_int(value: Any) -> TypeGuard[int]:
@@ -80,6 +81,7 @@ class ConfigLoader:
         if not _is_strict_int(random_seed):
             raise ValueError("config.experiment.random_seed must be an integer.")
 
+        targets: list[str] | None = None
         if "targets" in exp:
             targets = exp["targets"]
             if (
@@ -212,6 +214,10 @@ class ConfigLoader:
         if "training" in data and not isinstance(data["training"], dict):
             raise ValueError("config.training must be a mapping when provided.")
 
+        # 7. Sezione opzionale per l'architettura Autoencoder a due fasi
+        if "autoencoder" in data:
+            ConfigLoader._validate_autoencoder(data["autoencoder"], targets=targets)
+
     @staticmethod
     def _validate_evaluation(ev: Any) -> None:
         """Valida la sezione `evaluation` della configurazione."""
@@ -336,6 +342,306 @@ class ConfigLoader:
             raise ValueError(
                 "config.tuning.search_space.aggregation_strategies must not contain duplicates."
             )
+
+    @staticmethod
+    def _validate_early_stopping(es: Any, prefix: str) -> None:
+        """Valida un blocco `early_stopping` (monitor, patience, restore_best_weights)."""
+        if not isinstance(es, dict):
+            raise ValueError(f"Missing or invalid '{prefix}' section.")
+        monitor = es.get("monitor")
+        if not isinstance(monitor, str) or not monitor:
+            raise ValueError(f"{prefix}.monitor must be a non-empty string.")
+        patience = es.get("patience")
+        if not _is_strict_int(patience) or patience <= 0:
+            raise ValueError(f"{prefix}.patience must be a positive integer.")
+        if not isinstance(es.get("restore_best_weights"), bool):
+            raise ValueError(f"{prefix}.restore_best_weights must be a boolean.")
+
+    @staticmethod
+    def _validate_autoencoder(ae: Any, targets: list[str] | None = None) -> None:
+        """Valida la sezione opzionale `autoencoder` (architettura, fase 1, fase 2, search space)."""
+        if not isinstance(ae, dict):
+            raise ValueError("Invalid 'autoencoder' section: expected a mapping.")
+
+        if ae.get("aggregation_strategy") != "tokens":
+            raise ValueError(
+                f"Invalid config.autoencoder.aggregation_strategy {ae.get('aggregation_strategy')!r}; "
+                "expected 'tokens'."
+            )
+
+        if "attention_modes" in ae:
+            modes = ae["attention_modes"]
+            if (
+                not isinstance(modes, list)
+                or len(modes) == 0
+                or not all(isinstance(m, bool) for m in modes)
+            ):
+                raise ValueError(
+                    "config.autoencoder.attention_modes must be a non-empty list of booleans."
+                )
+            if len(set(modes)) != len(modes):
+                raise ValueError(
+                    "config.autoencoder.attention_modes must not contain duplicates."
+                )
+
+        # Architettura Encoder/Decoder
+        arch = ae.get("architecture")
+        if not isinstance(arch, dict):
+            raise ValueError("Missing or invalid 'autoencoder.architecture' section.")
+
+        d_model = arch.get("d_model")
+        if not _is_strict_int(d_model) or d_model <= 0:
+            raise ValueError(
+                "config.autoencoder.architecture.d_model must be an integer > 0."
+            )
+
+        latent_dim = arch.get("latent_dim")
+        if not _is_strict_int(latent_dim) or latent_dim <= 0:
+            raise ValueError(
+                "config.autoencoder.architecture.latent_dim must be an integer > 0."
+            )
+
+        if not isinstance(arch.get("attention_on"), bool):
+            raise ValueError(
+                "config.autoencoder.architecture.attention_on must be a boolean."
+            )
+
+        num_heads = arch.get("num_heads")
+        if not _is_strict_int(num_heads) or num_heads <= 0:
+            raise ValueError(
+                "config.autoencoder.architecture.num_heads must be an integer > 0."
+            )
+        if d_model % num_heads != 0:
+            raise ValueError(
+                f"config.autoencoder.architecture.d_model ({d_model}) must be divisible by "
+                f"num_heads ({num_heads})."
+            )
+
+        ff_multiplier = arch.get("ff_multiplier")
+        if not _is_strict_int(ff_multiplier) or ff_multiplier <= 0:
+            raise ValueError(
+                "config.autoencoder.architecture.ff_multiplier must be an integer > 0."
+            )
+
+        for drop_key in ("encoder_dropout", "decoder_dropout"):
+            drop = arch.get(drop_key)
+            if not _is_strict_number(drop) or not (0.0 <= float(drop) < 1.0):
+                raise ValueError(
+                    f"config.autoencoder.architecture.{drop_key} must be a number in [0, 1)."
+                )
+
+        ae_l2 = arch.get("l2")
+        if not _is_strict_number(ae_l2) or float(ae_l2) < 0.0:
+            raise ValueError(
+                "config.autoencoder.architecture.l2 must be a number >= 0."
+            )
+
+        latent_act = arch.get("latent_activation")
+        if latent_act is not None and (
+            not isinstance(latent_act, str) or not latent_act
+        ):
+            raise ValueError(
+                "config.autoencoder.architecture.latent_activation must be None or a non-empty string."
+            )
+
+        # Fase 1: pre-training non supervisionato (MSE)
+        p1 = ae.get("phase1")
+        if not isinstance(p1, dict):
+            raise ValueError("Missing or invalid 'autoencoder.phase1' section.")
+
+        if not isinstance(p1.get("include_real_train_unlabeled"), bool):
+            raise ValueError(
+                "config.autoencoder.phase1.include_real_train_unlabeled must be a boolean."
+            )
+
+        val_frac = p1.get("val_fraction")
+        if not _is_strict_number(val_frac) or not (0.0 < float(val_frac) < 1.0):
+            raise ValueError(
+                "config.autoencoder.phase1.val_fraction must be a number strictly in (0, 1)."
+            )
+
+        if p1.get("optimizer") not in _ALLOWED_OPTIMIZERS:
+            raise ValueError(
+                f"config.autoencoder.phase1.optimizer must be one of {sorted(_ALLOWED_OPTIMIZERS)}."
+            )
+
+        p1_lr = p1.get("learning_rate")
+        if not _is_strict_number(p1_lr) or float(p1_lr) <= 0.0:
+            raise ValueError(
+                "config.autoencoder.phase1.learning_rate must be a positive number."
+            )
+
+        p1_clip = p1.get("clipnorm")
+        if p1_clip is not None and (
+            not _is_strict_number(p1_clip) or float(p1_clip) <= 0.0
+        ):
+            raise ValueError(
+                "config.autoencoder.phase1.clipnorm must be None or a positive number."
+            )
+
+        p1_bs = p1.get("batch_size")
+        if not _is_strict_int(p1_bs) or p1_bs <= 0:
+            raise ValueError(
+                "config.autoencoder.phase1.batch_size must be a positive integer."
+            )
+
+        p1_epochs = p1.get("max_epochs")
+        if not _is_strict_int(p1_epochs) or p1_epochs <= 0:
+            raise ValueError(
+                "config.autoencoder.phase1.max_epochs must be a positive integer."
+            )
+
+        ConfigLoader._validate_early_stopping(
+            p1.get("early_stopping"), prefix="config.autoencoder.phase1.early_stopping"
+        )
+
+        # Fase 2: classificazione supervisionata (BCE)
+        p2 = ae.get("phase2")
+        if not isinstance(p2, dict):
+            raise ValueError("Missing or invalid 'autoencoder.phase2' section.")
+
+        if not isinstance(p2.get("freeze_encoder"), bool):
+            raise ValueError(
+                "config.autoencoder.phase2.freeze_encoder must be a boolean."
+            )
+
+        hidden_units = p2.get("hidden_units")
+        if not isinstance(hidden_units, list) or not all(
+            _is_strict_int(u) and u > 0 for u in hidden_units
+        ):
+            raise ValueError(
+                "config.autoencoder.phase2.hidden_units must be a list of positive integers."
+            )
+
+        act = p2.get("activation")
+        if not isinstance(act, str) or not act:
+            raise ValueError(
+                "config.autoencoder.phase2.activation must be a non-empty string."
+            )
+
+        p2_drop = p2.get("dropout")
+        if not _is_strict_number(p2_drop) or not (0.0 <= float(p2_drop) < 1.0):
+            raise ValueError(
+                "config.autoencoder.phase2.dropout must be a number in [0, 1)."
+            )
+
+        p2_l2 = p2.get("l2")
+        if not _is_strict_number(p2_l2) or float(p2_l2) < 0.0:
+            raise ValueError("config.autoencoder.phase2.l2 must be a number >= 0.")
+
+        if p2.get("optimizer") not in _ALLOWED_OPTIMIZERS:
+            raise ValueError(
+                f"config.autoencoder.phase2.optimizer must be one of {sorted(_ALLOWED_OPTIMIZERS)}."
+            )
+
+        p2_lr = p2.get("learning_rate")
+        if not _is_strict_number(p2_lr) or float(p2_lr) <= 0.0:
+            raise ValueError(
+                "config.autoencoder.phase2.learning_rate must be a positive number."
+            )
+
+        p2_clip = p2.get("clipnorm")
+        if p2_clip is not None and (
+            not _is_strict_number(p2_clip) or float(p2_clip) <= 0.0
+        ):
+            raise ValueError(
+                "config.autoencoder.phase2.clipnorm must be None or a positive number."
+            )
+
+        if "loss_weights" in p2 and p2["loss_weights"] is not None:
+            lw = p2["loss_weights"]
+            if not isinstance(lw, dict) or len(lw) == 0:
+                raise ValueError(
+                    "config.autoencoder.phase2.loss_weights must be a non-empty mapping."
+                )
+            if targets is not None and set(lw) != set(targets):
+                raise ValueError(
+                    f"config.autoencoder.phase2.loss_weights keys must match experiment.targets "
+                    f"{targets}, got {sorted(lw)}."
+                )
+            if not all(_is_strict_number(w) and float(w) > 0.0 for w in lw.values()):
+                raise ValueError(
+                    "config.autoencoder.phase2.loss_weights values must be positive numbers."
+                )
+
+        p2_bs = p2.get("batch_size")
+        if not _is_strict_int(p2_bs) or p2_bs <= 0:
+            raise ValueError(
+                "config.autoencoder.phase2.batch_size must be a positive integer."
+            )
+
+        p2_epochs = p2.get("max_epochs")
+        if not _is_strict_int(p2_epochs) or p2_epochs <= 0:
+            raise ValueError(
+                "config.autoencoder.phase2.max_epochs must be a positive integer."
+            )
+
+        ConfigLoader._validate_early_stopping(
+            p2.get("early_stopping"), prefix="config.autoencoder.phase2.early_stopping"
+        )
+
+        # Griglia di ricerca opzionale per il tuning dell'Autoencoder
+        if "search_space" in ae:
+            ss = ae["search_space"]
+            if not isinstance(ss, dict):
+                raise ValueError(
+                    "Invalid 'autoencoder.search_space' section: expected a mapping."
+                )
+
+            if "latent_dim" in ss:
+                ldims = ss["latent_dim"]
+                if (
+                    not isinstance(ldims, list)
+                    or len(ldims) == 0
+                    or not all(_is_strict_int(k) and k > 0 for k in ldims)
+                ):
+                    raise ValueError(
+                        "config.autoencoder.search_space.latent_dim must be a non-empty list of positive integers."
+                    )
+                if len(set(ldims)) != len(ldims):
+                    raise ValueError(
+                        "config.autoencoder.search_space.latent_dim must not contain duplicates."
+                    )
+
+            if "clf_hidden_units" in ss:
+                hu_grid = ss["clf_hidden_units"]
+                if (
+                    not isinstance(hu_grid, list)
+                    or len(hu_grid) == 0
+                    or not all(
+                        isinstance(h, list)
+                        and all(_is_strict_int(u) and u > 0 for u in h)
+                        for h in hu_grid
+                    )
+                ):
+                    raise ValueError(
+                        "config.autoencoder.search_space.clf_hidden_units must be a non-empty list "
+                        "of lists of positive integers."
+                    )
+
+            if "clf_dropout" in ss:
+                drops = ss["clf_dropout"]
+                if (
+                    not isinstance(drops, list)
+                    or len(drops) == 0
+                    or not all(
+                        _is_strict_number(d) and 0.0 <= float(d) < 1.0 for d in drops
+                    )
+                ):
+                    raise ValueError(
+                        "config.autoencoder.search_space.clf_dropout must be a non-empty list of numbers in [0, 1)."
+                    )
+
+            if "clf_l2" in ss:
+                l2s = ss["clf_l2"]
+                if (
+                    not isinstance(l2s, list)
+                    or len(l2s) == 0
+                    or not all(_is_strict_number(v) and float(v) >= 0.0 for v in l2s)
+                ):
+                    raise ValueError(
+                        "config.autoencoder.search_space.clf_l2 must be a non-empty list of numbers >= 0."
+                    )
 
     def get_config(self) -> SimpleNamespace:
         """Restituisce la configurazione validata come SimpleNamespace."""

@@ -240,11 +240,16 @@ Carichi il codice come dataset (vedi sezione 4.4) e lo aggiungi a `dataset_sourc
 import os, subprocess, sys
 from pathlib import Path
 
+
 def resolve_dataset(slug: str, owner: str = "tuo_username") -> Path:
-    for p in [Path("/kaggle/input") / slug, Path("/kaggle/input/datasets") / owner / slug]:
+    for p in [
+        Path("/kaggle/input") / slug,
+        Path("/kaggle/input/datasets") / owner / slug,
+    ]:
         if p.exists():
             return p
     raise FileNotFoundError(f"Dataset '{owner}/{slug}' non trovato.")
+
 
 code_root = resolve_dataset("pcnsl-code")
 code_dir = sorted(code_root.rglob("run_nested_cv.py"))[0].parent.parent
@@ -257,14 +262,16 @@ subprocess.run(
     [
         sys.executable,
         str(code_dir / "scripts" / "run_nested_cv.py"),
-        "--config", str(code_dir / "configs" / "experiment_config.yaml"),
-        "--data-dir", str(data_dir),
-        "--output-dir", "/kaggle/working/results/run_corrente",
+        "--config",
+        str(code_dir / "configs" / "experiment_config.yaml"),
+        "--data-dir",
+        str(data_dir),
+        "--output-dir",
+        "/kaggle/working/results/run_corrente",
     ],
     env=env,
     check=True,
 )
-
 ```
 
 ### Strategia B — `git clone` all'avvio (richiede `enable_internet: true`)
@@ -279,20 +286,26 @@ if Path("/kaggle").exists():
     repo = Path("/tmp/repo")
     if not repo.exists():
         subprocess.run(
-            ["git", "clone", "--depth", "1", "https://github.com/TUO_UTENTE/TUA_REPO.git", str(repo)],
+            [
+                "git",
+                "clone",
+                "--depth",
+                "1",
+                "https://github.com/TUO_UTENTE/TUA_REPO.git",
+                str(repo),
+            ],
             check=True,
         )
     sys.path.append(str(repo))
     os.chdir("/kaggle/working")
-
 ```
 
 Per repository private, salva un token nei **Kaggle Secrets** (dalla UI web: *Add-ons → Secrets*) e leggilo con:
 
 ```python
 from kaggle_secrets import UserSecretsClient
-token = UserSecretsClient().get_secret("GITHUB_TOKEN")
 
+token = UserSecretsClient().get_secret("GITHUB_TOKEN")
 ```
 
 ---

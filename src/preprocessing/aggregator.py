@@ -226,9 +226,7 @@ def aggregate_sequences(
             features = np.vstack(out_features_list).astype(np.float32, copy=False)
     else:
         if strategy == "tokens":
-            features = np.empty(
-                (0, len(sequence_order), n_features), dtype=np.float32
-            )
+            features = np.empty((0, len(sequence_order), n_features), dtype=np.float32)
         else:
             expected_dim = (
                 n_features * len(sequence_order) if strategy == "concat" else n_features
