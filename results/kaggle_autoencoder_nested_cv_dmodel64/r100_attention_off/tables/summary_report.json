@@ -1,0 +1,202 @@
+{
+  "attention_on": false,
+  "synthetic_ratio": 1.0,
+  "targets": [
+    "OS_1y",
+    "PFS_1y"
+  ],
+  "phase1_outer_val_mse_mean": 0.45704545378684996,
+  "oof_metrics_by_target": {
+    "OS_1y": {
+      "roc_auc": 0.3,
+      "f1": 0.5,
+      "accuracy": 0.4,
+      "confusion_matrix": {
+        "tp": 15,
+        "tn": 5,
+        "fp": 15,
+        "fn": 15
+      },
+      "n_patients": 50,
+      "n_positive": 30,
+      "n_negative": 20
+    },
+    "PFS_1y": {
+      "roc_auc": 0.275974025974026,
+      "f1": 0.4,
+      "accuracy": 0.34,
+      "confusion_matrix": {
+        "tp": 11,
+        "tn": 6,
+        "fp": 16,
+        "fn": 17
+      },
+      "n_patients": 50,
+      "n_positive": 28,
+      "n_negative": 22
+    }
+  },
+  "fold_metric_summaries": {
+    "OS_1y": {
+      "roc_auc": {
+        "point_estimate": 0.31666666666666665,
+        "ci_low": 0.1427536577303281,
+        "ci_high": 0.4905796756030052,
+        "confidence_level": 0.95,
+        "n_valid": 5,
+        "n_invalid": 0,
+        "method": "student_t_descriptive"
+      },
+      "f1": {
+        "point_estimate": 0.49580419580419577,
+        "ci_low": 0.3122895936818565,
+        "ci_high": 0.679318797926535,
+        "confidence_level": 0.95,
+        "n_valid": 5,
+        "n_invalid": 0,
+        "method": "student_t_descriptive"
+      },
+      "accuracy": {
+        "point_estimate": 0.4,
+        "ci_low": 0.20367568385224394,
+        "ci_high": 0.596324316147756,
+        "confidence_level": 0.95,
+        "n_valid": 5,
+        "n_invalid": 0,
+        "method": "student_t_descriptive"
+      }
+    },
+    "PFS_1y": {
+      "roc_auc": {
+        "point_estimate": 0.262,
+        "ci_low": 0.1336413263922824,
+        "ci_high": 0.3903586736077176,
+        "confidence_level": 0.95,
+        "n_valid": 5,
+        "n_invalid": 0,
+        "method": "student_t_descriptive"
+      },
+      "f1": {
+        "point_estimate": 0.3848951048951049,
+        "ci_low": 0.14627496660388753,
+        "ci_high": 0.6235152431863223,
+        "confidence_level": 0.95,
+        "n_valid": 5,
+        "n_invalid": 0,
+        "method": "student_t_descriptive"
+      },
+      "accuracy": {
+        "point_estimate": 0.33999999999999997,
+        "ci_low": 0.15169233116515576,
+        "ci_high": 0.5283076688348441,
+        "confidence_level": 0.95,
+        "n_valid": 5,
+        "n_invalid": 0,
+        "method": "student_t_descriptive"
+      }
+    }
+  },
+  "oof_bootstrap_cis": {
+    "OS_1y": {
+      "roc_auc": {
+        "point_estimate": 0.3,
+        "ci_low": 0.16329166666666675,
+        "ci_high": 0.46,
+        "confidence_level": 0.95,
+        "n_valid": 2000,
+        "n_invalid": 0,
+        "method": "stratified_patient_bootstrap"
+      },
+      "f1": {
+        "point_estimate": 0.5,
+        "ci_low": 0.35714285714285715,
+        "ci_high": 0.6349206349206349,
+        "confidence_level": 0.95,
+        "n_valid": 2000,
+        "n_invalid": 0,
+        "method": "stratified_patient_bootstrap"
+      },
+      "accuracy": {
+        "point_estimate": 0.4,
+        "ci_low": 0.26,
+        "ci_high": 0.54,
+        "confidence_level": 0.95,
+        "n_valid": 2000,
+        "n_invalid": 0,
+        "method": "stratified_patient_bootstrap"
+      }
+    },
+    "PFS_1y": {
+      "roc_auc": {
+        "point_estimate": 0.275974025974026,
+        "ci_low": 0.12816558441558454,
+        "ci_high": 0.4301948051948052,
+        "confidence_level": 0.95,
+        "n_valid": 2000,
+        "n_invalid": 0,
+        "method": "stratified_patient_bootstrap"
+      },
+      "f1": {
+        "point_estimate": 0.4,
+        "ci_low": 0.24,
+        "ci_high": 0.5423728813559322,
+        "confidence_level": 0.95,
+        "n_valid": 2000,
+        "n_invalid": 0,
+        "method": "stratified_patient_bootstrap"
+      },
+      "accuracy": {
+        "point_estimate": 0.34,
+        "ci_low": 0.22,
+        "ci_high": 0.48,
+        "confidence_level": 0.95,
+        "n_valid": 2000,
+        "n_invalid": 0,
+        "method": "stratified_patient_bootstrap"
+      }
+    }
+  },
+  "clinical_consistency_raw": {
+    "n_patients": 50,
+    "n_probability_violations": 17,
+    "n_binary_violations": 6,
+    "probability_violating_patient_ids": [
+      "PCNSL158",
+      "PCNSL16",
+      "PCNSL17",
+      "PCNSL2",
+      "PCNSL20",
+      "PCNSL26",
+      "PCNSL262",
+      "PCNSL27",
+      "PCNSL30",
+      "PCNSL300",
+      "PCNSL32",
+      "PCNSL327",
+      "PCNSL39",
+      "PCNSL63",
+      "PCNSL64",
+      "PCNSL71",
+      "PCNSL84"
+    ],
+    "binary_violating_patient_ids": [
+      "PCNSL26",
+      "PCNSL262",
+      "PCNSL327",
+      "PCNSL39",
+      "PCNSL64",
+      "PCNSL84"
+    ],
+    "max_probability_violation_margin": 0.548438161611557,
+    "decision_threshold": 0.5
+  },
+  "clinical_consistency_exploratory": null,
+  "canonical_selection": {
+    "candidate_id": "ae_c017_k64",
+    "latent_dim": 64,
+    "clf_hidden_units": [],
+    "clf_dropout": 0.3,
+    "clf_l2": 0.01,
+    "reference_phase2_median_epoch": 54
+  }
+}
