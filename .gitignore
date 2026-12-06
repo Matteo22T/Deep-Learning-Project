@@ -1,4 +1,4 @@
-*.csv
+data/*.csv
 *.python-version
 __pycache__/
 plan.md
