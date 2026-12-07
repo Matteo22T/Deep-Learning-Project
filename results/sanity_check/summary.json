@@ -1,0 +1,63 @@
+{
+  "canonical_config": {
+    "aggregation": "mean",
+    "hidden_units": [
+      32
+    ],
+    "dropout": 0.5,
+    "l2": 0.01,
+    "epochs_test2": 3,
+    "epochs_controls": 30
+  },
+  "test0_planted_signal": {
+    "n_signal_features": 20,
+    "results": [
+      {
+        "delta_std": 0.0,
+        "OS_1y_roc_auc": 0.4516666666666667,
+        "PFS_1y_roc_auc": 0.4107142857142857
+      },
+      {
+        "delta_std": 0.25,
+        "OS_1y_roc_auc": 0.72,
+        "PFS_1y_roc_auc": 0.7467532467532467
+      },
+      {
+        "delta_std": 0.5,
+        "OS_1y_roc_auc": 0.91,
+        "PFS_1y_roc_auc": 0.9464285714285714
+      },
+      {
+        "delta_std": 1.0,
+        "OS_1y_roc_auc": 1.0,
+        "PFS_1y_roc_auc": 1.0
+      }
+    ]
+  },
+  "test1_real_vs_synthetic": {
+    "oof_roc_auc": 0.6206776108976598,
+    "fold_roc_auc_mean": 0.627302729620685,
+    "fold_roc_auc_std": 0.06488493657867907
+  },
+  "test2_permutation": {
+    "n_permutations": 200,
+    "OS_1y": {
+      "observed_auc": 0.4149999999999999,
+      "null_mean": 0.47830833333333334,
+      "null_std": 0.1038889903692061,
+      "null_p05": 0.31316666666666665,
+      "null_p95": 0.6633333333333333,
+      "fraction_null_below_0.5": 0.58,
+      "p_value": 0.736318407960199
+    },
+    "PFS_1y": {
+      "observed_auc": 0.38798701298701294,
+      "null_mean": 0.47944805194805196,
+      "null_std": 0.10765131233445994,
+      "null_p05": 0.3163149350649351,
+      "null_p95": 0.6590909090909091,
+      "fraction_null_below_0.5": 0.6,
+      "p_value": 0.7860696517412935
+    }
+  }
+}
