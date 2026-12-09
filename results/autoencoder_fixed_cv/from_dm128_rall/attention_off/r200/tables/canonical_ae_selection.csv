@@ -1,0 +1,2 @@
+candidate_id,candidate_idx,latent_dim,clf_hidden_units,clf_dropout,clf_l2,fixed_eval_synthetic_ratio,fixed_eval_phase2_epochs,mean_phase1_outer_val_mse
+ae_c021_k64,0,64,[32],0.3,0.01,2.0,20,0.28753466308116915
