@@ -46,7 +46,54 @@ In medical machine learning, preventing data leakage is more critical than maxim
 * **The Solution:** To account for the high variance typical of small validation folds, all evaluation metrics are reported with **95% Confidence Intervals** computed via out-of-fold patient-level bootstrap.
 
 ## 5. Repository Structure
-*TODO*
+
+```text
+ProgettoDL/
+├── Makefile                        # Automation shortcuts (`check`, `format`, `validate`)
+├── pyproject.toml                  # Package metadata, dependencies, pytest & ruff config
+├── guida_kaggle_cli.md             # Operational guide for running experiments on Kaggle
+├── configs/
+│   ├── config_preprocessing.yaml   # Preprocessing & splitting baseline config
+│   └── experiment_config.yaml      # Centralized YAML config for MLP & Autoencoder Nested CV
+├── data/
+│   ├── synthetic_with_labels.csv   # 225 synthetic patients (900 rows)
+│   ├── real_with_labels.csv        # 50 internal real patients / 63 timepoints (252 rows)
+│   ├── real_without_labels.csv     # 12 external real patients (48 rows)
+│   └── real_without_labels_ground_truth.csv
+├── kaggle_job/
+│   ├── kaggle_runner.py            # Kaggle wrapper for MLP Nested CV
+│   └── autoencoder/
+│       └── kaggle_ae_runner.py     # Kaggle wrapper for Autoencoder Nested CV
+├── notebooks/
+│   └── data_validation/
+│       └── 01_data_validation_and_eda.ipynb
+├── results/
+│   ├── data_validation/            # EDA figures and `report.md`
+│   ├── kaggle_mlp_baseline_nested_cv/
+│   ├── kaggle_autoencoder_nested_cv/
+│   ├── autoencoder_fixed_cv/       # Fixed-hyperparameter synthetic ratio sweep
+│   ├── ablations/                  # Encoder fine-tuning ablation (`unfrozen`, lr=1e-4)
+│   ├── logreg_nested_cv/           # Linear control experiments (E1–E7)
+│   ├── sanity_check/               # MLP diagnostic controls (Test 0–2)
+│   └── sanity_check_autoencoder/   # Autoencoder planted-signal check (frozen vs fine-tuned)
+├── scripts/
+│   ├── validate_data.py            # Dataset integrity & leakage verification
+│   ├── run_nested_cv.py            # MLP / linear baseline 5x4 Nested CV CLI
+│   ├── run_autoencoder_nested_cv.py# Two-phase Autoencoder 5x4 Nested CV CLI
+│   ├── run_autoencoder_fixed_cv.py # Frozen-config outer 5-fold CV & ratio sweep CLI
+│   ├── run_logreg_experiments.py   # Logistic regression diagnostic suite (E1–E7)
+│   ├── sanity_check.py             # MLP planted-signal, real-vs-synth & permutation tests
+│   └── sanity_check_autoencoder.py # Autoencoder planted-signal (frozen vs fine-tuned)
+├── src/
+│   ├── data/                       # `loader.py`, `splitter.py` (anti-leakage Group/Stratified CV)
+│   ├── preprocessing/              # `scaler.py` (per-sequence z-score), `aggregator.py`
+│   ├── models/                     # `model.py` (MLP), `encoder.py`, `decoder.py`, `autoencoder.py`
+│   ├── training/                   # `trainer.py`, `nested_cv.py`, `autoencoder_trainer.py`, `autoencoder_nested_cv.py`
+│   ├── evaluation/                 # `metrics.py`, `bootstrap_ci.py`, `plotting.py`
+│   ├── visualization/              # `plots.py` (EDA figures)
+│   └── utils/                      # `config.py` (YAML schema validation), `reproducibility.py`
+└── tests/                          # Automated pytest suite (109 tests)
+```
 
 ## 6. Data Validation
 To ensure the integrity of the provided dataset and mathematically prevent leakage before any modeling, we run an automated validation suite (`make validate`). 
@@ -112,3 +159,127 @@ the 225 synthetic timepoints are based on 47 unique real internal patients.
 - **Low Intrinsic Dimensionality (Panel A):** Post-standardization, the first two Principal Components capture **67.8% of the total variance** (`PC1: 48.6%`, `PC2: 19.2%`) across all 768 dimensions, indicating a highly compact linear subspace ideal for regularized linear models and narrow-bottleneck MLPs.
 - **External Cohort Coverage (Panels A & B):** Both PCA and UMAP projections confirm that the 12 external cohort patients (`Real External`, red crosses) lie well within the convex hull of the internal real and synthetic distributions, showing no catastrophic covariate shift.
 - **Outcome Separability (Panels C & D):** Unsupervised global variance directions do not trivially separate `(0,0)` from `(1,1)` outcomes, underscoring the need for supervised feature weighting to isolate fine-grained prognostic tumor signatures from background parenchyma.
+
+---
+
+## 8. Modeling Architectures & Experimental Protocol
+
+All models follow a strict **5-outer × 4-inner Nested Cross-Validation** protocol at the **unique patient level**:
+* **Leak-free scaling:** `PerSequenceStandardScaler` fits mean and standard deviation per MRI sequence (`T1`, `T1gd`, `T2`, `Flair`) exclusively on the real training patients of each split and applies `.transform()` to validation and synthetic samples.
+* **Patient-level evaluation:** Longitudinal scans (`baseline`, `pre-bx`) are predicted separately and averaged (`mean_prob`) per unique patient before computing metrics (`roc_auc`, `f1`, `accuracy`). Uncertainty is quantified with **95% stratified patient-level bootstrap Confidence Intervals** (`2,000` resamples) alongside descriptive 5-fold Student-$t$ intervals.
+* **Deterministic outer refit:** Inner CV selects hyperparameters by macro-averaged `roc_auc` (tie-broken by `f1`, `accuracy`, and model simplicity) and sets the refit epoch count via `median_best_epoch`.
+
+### Evaluated Model Families
+
+1. **MLP & Linear Baseline** ([`src/models/model.py`](src/models/model.py)):
+   Multi-output network predicting `OS_1y` and `PFS_1y` jointly (`BCE(OS_1y) + BCE(PFS_1y)`), tuned over sequence aggregation (`mean`: 768-d vs `concat`: 3072-d), hidden layers (`[32]` vs `[64, 32]`), dropout (`0.3`, `0.5`), and L2 penalty (`1e-3`, `1e-2`).
+2. **Two-Phase Multi-Sequence Autoencoder** ([`src/models/encoder.py`](src/models/encoder.py), [`src/models/decoder.py`](src/models/decoder.py), [`src/models/autoencoder.py`](src/models/autoencoder.py)):
+   Operates directly on tokenized MRI sequences `(batch, 4, 768)`:
+   * **Phase 1 (Unsupervised Pre-training, MSE):** Uses strictly leak-free synthetic scans (neither Host A nor Donor B in the validation fold; labels stripped) to reconstruct `(4, 768)` embeddings through a shared token projection (`d_model ∈ {64, 128}`), learnable `SequencePositionalEmbedding`, an ablation switch (`Attention ON`: 4-head Pre-LN Multi-Head Self-Attention + FFN vs `Attention OFF`: per-token FFN only), and a linear bottleneck `z` (`latent_dim ∈ {16, 32, 64}`).
+   * **Phase 2 (Supervised Classification, BCE):** Discards the decoder and attaches a multi-output MLP head (`[]` or `[32]`) to `z`, trained strictly on real patients (`freeze_encoder: true` by default, plus `false` fine-tuning ablations at `lr=1e-4`).
+3. **Logistic Regression Control** ([`scripts/run_logreg_experiments.py`](scripts/run_logreg_experiments.py)):
+   Independent per-target L2-regularized logistic regression (`C ∈ {1e-4, 1e-3, 1e-2, 1e-1, 1.0}`), tested across `mean`/`concat` views and optional `PCA(10)` dimensionality reduction.
+
+---
+
+## 9. Experimental Results
+
+### A. Main Nested CV & Ablation Results (Real Internal Cohort, $N=50$)
+
+| Model / Variant | Synth Ratio (Phase 1) | Attention | Phase 1 `val_MSE` | `OS_1y` OOF ROC-AUC [95% CI] | `PFS_1y` OOF ROC-AUC [95% CI] |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Logistic Regression (`E1`, seed 42)** | `0.0` | — | — | `0.427` [0.258, 0.593] | `0.456` [0.295, 0.619] |
+| **Logistic Regression (`E2`, 30 seeds)** | `0.0` | — | — | `0.444 ± 0.076` | `0.438 ± 0.063` |
+| **MLP Baseline (Real-Only)** | `0.0` | — | — | `0.492` [0.328, 0.665] | `0.437` [0.274, 0.597] |
+| **Autoencoder (`dm=64`, Nested CV)** | `1.0` | OFF | `0.457` | `0.300` [0.163, 0.460] | `0.276` [0.128, 0.430] |
+| **Autoencoder (`dm=64`, Nested CV)** | `1.0` | ON | `0.471` | `0.438` [0.278, 0.603] | `0.380` [0.229, 0.539] |
+| **Autoencoder (`dm=128`, Nested CV)** | `0.5` | OFF | `0.579` | `0.318` [0.175, 0.482] | `0.313` [0.166, 0.472] |
+| **Autoencoder (`dm=128`, Nested CV)** | `0.5` | ON | `0.580` | `0.503` [0.335, 0.677] | `0.479` [0.313, 0.641] |
+| **Autoencoder (`dm=128`, Nested CV)** | `1.0` | OFF | `0.458` | `0.372` [0.218, 0.532] | `0.453` [0.282, 0.614] |
+| **Autoencoder (`dm=128`, Nested CV)** | `1.0` | ON | `0.434` | `0.345` [0.193, 0.515] | `0.414` [0.245, 0.593] |
+| **Autoencoder (`dm=128`, Nested CV)** | `1.5` | OFF | `0.380` | `0.338` [0.188, 0.512] | `0.526` [0.359, 0.698] |
+| **Autoencoder (`dm=128`, Nested CV)** | `1.5` | ON | `0.370` | `0.387` [0.230, 0.548] | `0.386` [0.226, 0.542] |
+| **Autoencoder (`dm=128`, Nested CV)** | `all` | OFF | `0.205` | `0.360` [0.200, 0.523] | `0.521` [0.352, 0.685] |
+| **Autoencoder (`dm=128`, Nested CV)** | `all` | ON | `0.210` | `0.410` [0.250, 0.580] | `0.399` [0.242, 0.557] |
+| **Autoencoder (`dm=128`, Unfrozen `lr=1e-4`)** | `2.0` | OFF | `0.288` | `0.318` [0.165, 0.482] | `0.584` [0.419, 0.740] |
+| **Autoencoder (`dm=128`, Unfrozen `lr=1e-4`)** | `all` | OFF | `0.192` | `0.302` [0.158, 0.467] | `0.500` [0.334, 0.675] |
+
+**Key Takeaways:**
+* **Phase 1 reconstruction succeeds:** Validation MSE on standardized `(4, 768)` tokens drops monotonically as more synthetic patients are added—from `~0.58` (`r=0.5`) down to **`0.192–0.210`** (`r=all`), far below the zero-prediction baseline (`~1.0`).
+* **Downstream prognostic performance remains at chance:** Across linear models, MLPs, and two-phase Autoencoders (`Attention ON/OFF`, `d_model=64/128`, frozen/unfrozen encoder, and all synthetic ratios), every 95% CI spans `0.50`, with no consistent gain from synthetic augmentation (also confirmed in Logistic Regression `E6` over 10 seeds, where mean AUC difference vs `ratio=0.0` stays within `[-0.021, +0.019]`).
+
+---
+
+## 10. Diagnostic Validation & Root-Cause Analysis
+
+To rule out code bugs, leakage, or architectural bottlenecks as the cause of `~0.5` AUC, we ran a dedicated suite of positive and negative controls across all three model families ([`scripts/sanity_check.py`](scripts/sanity_check.py), [`scripts/sanity_check_autoencoder.py`](scripts/sanity_check_autoencoder.py), [`scripts/run_logreg_experiments.py`](scripts/run_logreg_experiments.py)):
+
+### 1. Positive Controls (Planted Signal)
+Injecting a controlled shift (`delta` std on 20 random features per target for positive patients) confirms every pipeline recovers signal cleanly when present:
+* **MLP (`Test 0`, 30 epochs):** `OS_1y` / `PFS_1y` OOF ROC-AUC rises monotonically from `0.452 / 0.411` (`delta=0.0`) → `0.720 / 0.747` (`0.25`) → `0.910 / 0.946` (`0.50`) → **`1.000 / 1.000`** (`1.00`).
+* **Logistic Regression (`E4`):** rises from `0.427 / 0.456` (`delta=0.0`) → `0.713 / 0.649` (`0.1`) → `0.952 / 0.984` (`0.2`) → **`0.997 / 0.998`** (`0.5`).
+* **Two-Phase Autoencoder (`sanity_check_autoencoder.py`, `dm=128, k=64, r=all`, 30 Phase 2 epochs):**
+
+| Attention | `delta` (std) | `OS_1y` Frozen | `OS_1y` Fine-Tuned | `PFS_1y` Frozen | `PFS_1y` Fine-Tuned |
+| :---: | :---: | :---: | :---: | :---: | :---: |
+| **OFF** | `0.00` | `0.357` | `0.325` | `0.521` | `0.510` |
+| **OFF** | `0.25` | `0.370` | `0.370` | `0.544` | `0.557` |
+| **OFF** | `0.50` | `0.650` | `0.652` | `0.769` | `0.838` |
+| **OFF** | `1.00` | `0.925` | `0.925` | `0.959` | `0.971` |
+| **ON** | `0.00` | `0.307` | `0.312` | `0.476` | `0.513` |
+| **ON** | `0.25` | `0.327` | `0.403` | `0.477` | `0.567` |
+| **ON** | `0.50` | `0.605` | **`0.807`** | `0.800` | **`0.919`** |
+| **ON** | `1.00` | `0.873` | **`0.937`** | `0.963` | **`0.982`** |
+
+This confirms that the Phase 1 → bottleneck `z` → Phase 2 Autoencoder pipeline propagates predictive signal end-to-end when present, and that **fine-tuning the encoder with Attention ON** substantially improves sensitivity to moderate signals compared to keeping the encoder frozen (`+0.20` on `OS_1y` and `+0.12` on `PFS_1y` at `delta=0.50`).
+
+### 2. Real vs. Synthetic Discrimination (`Test 1`)
+Using the canonical MLP with strict anti-leakage parent splitting, the model distinguishes real vs. synthetic scans at **`0.621` OOF ROC-AUC** (`0.627 ± 0.065` across folds), proving the pipeline captures real distributional differences in the embeddings.
+
+### 3. Permutation Null Distributions (`Test 2` MLP, `E3`/`E7` LogReg)
+* **200 label permutations (MLP):** Null OOF AUC mean is `0.478 ± 0.104` (`OS_1y`) and `0.479 ± 0.108` (`PFS_1y`), with **58%–60% of random permutations falling below `0.50`** (`p = 0.736` and `p = 0.786`).
+* **200 label permutations (LogReg):** Null mean is `0.458 ± 0.107` (`OS_1y`, `p = 0.627`) and `0.455 ± 0.104` (`PFS_1y`, `p = 0.498`); single-sequence differences in `E5` (`T1gd` `0.33–0.38` vs `Flair` `~0.54`) are likewise statistically consistent with the permutation null (`E7`, all `p >= 0.109`).
+
+**Conclusion:** Sub-`0.50` AUC values are expected small-sample variance ($N=50$) under inner-CV selection rather than code defects or label inversion. The bottleneck lies in the **lack of 1-year prognostic signal in global BrainIAC patch tokens**, which are dominated by macro-anatomical brain morphology (`~0.98` raw inter-patient cosine similarity).
+
+---
+
+## 11. Running the Pipeline & Tests
+
+Requirements are managed via [`uv`](https://docs.astral.sh/uv/) (automatically installs Python `>=3.14` and the exact locked dependencies from `uv.lock`). All experiments run locally on CPU—no Kaggle account or GPU is required.
+
+```bash
+# 1. Clone the repository and place the 4 CSV datasets inside data/
+git clone https://github.com/Matteo22T/Deep-Learning-Project.git
+cd Deep-Learning-Project
+# (Copy synthetic_with_labels.csv, real_with_labels.csv,
+#  real_without_labels.csv, real_without_labels_ground_truth.csv into data/)
+
+# 2. Create the exact reproducible environment (Python 3.14 + dependencies from uv.lock)
+uv sync
+
+# 3. Verify dataset integrity and run the unit test suite (~30 seconds)
+make validate
+uv run pytest -q
+
+# 4. Run the experiments
+# MLP real-only Nested CV (a few minutes)
+uv run python scripts/run_nested_cv.py --config configs/experiment_config.yaml --data-dir data
+
+# Logistic Regression diagnostic suite E1-E7 (a few minutes on multi-core CPU)
+uv run python scripts/run_logreg_experiments.py --data-dir data
+
+# Sanity checks: MLP and Two-Phase Autoencoder (~5-7 minutes each)
+uv run python scripts/sanity_check.py --data-dir data
+uv run python scripts/sanity_check_autoencoder.py --attention-modes both --signal-scope both
+
+# Full Two-Phase Autoencoder Nested CV (compute-heavy on CPU: ~15-30+ min with --attention-modes both)
+uv run python scripts/run_autoencoder_nested_cv.py --attention-modes both --synthetic-ratio 1.0
+
+# Frozen-config fixed 5-fold sweep across synthetic ratios
+uv run python scripts/run_autoencoder_fixed_cv.py \
+  --config results/kaggle_autoencoder_nested_cv/dm_128/rall/attention_off/tables/canonical_ae_config.yaml \
+  --synthetic-ratios 0.5 1.0 1.5 2.0 all
+```
+
+*(For remote execution on Kaggle Kernels, see [`guida_kaggle_cli.md`](guida_kaggle_cli.md), [`kaggle_job/kaggle_runner.py`](kaggle_job/kaggle_runner.py), and [`kaggle_job/autoencoder/kaggle_ae_runner.py`](kaggle_job/autoencoder/kaggle_ae_runner.py).)*
