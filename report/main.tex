@@ -314,36 +314,36 @@ AE Unfrozen ($d=128, \text{lr}=10^{-4}$) & all & OFF & $\mathbf{.192}$ & $.302$ 
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.72\textwidth]{figures/fig10_mlp_oof_roc.jpg}
-\caption{MLP Baseline pooled OOF ROC curves and summary metrics ($N=50$ unique patients) evaluated separately for \texttt{OS\_1y} (top) and \texttt{PFS\_1y} (bottom), with 95\% bootstrap confidence intervals.}
+\includegraphics[width=\textwidth]{figures/fig10_mlp_oof_roc.jpg}
+\caption{MLP Baseline pooled OOF ROC curves and summary metrics ($N=50$ unique patients) for \texttt{OS\_1y} and \texttt{PFS\_1y}: ROC curves (A) and metrics (B), with 95\% bootstrap confidence intervals.}
 \label{fig:mlp_oof}
 \end{figure}
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.96\textwidth]{figures/fig8_ae_phase1_phase2_sweep.jpg}
-\caption{Two-Phase Autoencoder ($d_{\text{model}}=128$) sweep across synthetic ratios ($0.5 \rightarrow \text{all}$). (A) Phase~1 validation MSE decreases steadily well below the null baseline ($\approx 1.0$). (B--C) Downstream OOF ROC-AUC with 95\% bootstrap CIs remains centered around $0.50$ across Nested CV (\texttt{Attention OFF/ON}) and Fixed CV.}
+\includegraphics[width=\textwidth]{figures/fig8_ae_phase1_phase2_sweep.jpg}
+\caption{Two-Phase Autoencoder ($d_{\text{model}}=128$) sweep across synthetic ratios ($0.5 \rightarrow \text{all}$). (A) Phase~1 validation MSE decreases steadily well below the null baseline ($\approx 1.0$). (B--C) Downstream OOF ROC-AUC with 95\% bootstrap CIs shows no improvement with more synthetic data, with most values below $0.50$, across Nested CV (\texttt{Attention OFF/ON}) and Fixed CV.}
 \label{fig:ae_sweep}
 \end{figure}
 
 \subsection{Per-Variable, Per-Fold Variance, and Clinical Consistency Analysis}
 Evaluating targets, MRI sequences, and folds separately exposes key sources of variance and model bias:
 \begin{itemize}\setlength\itemsep{2pt}
-    \item \textbf{Outer-Fold Dispersion on $N=10$ Patients (Figure~\ref{fig:fold_cons}A):} Because each outer validation fold contains only 10 patients (6 positive, 4 negative for \texttt{OS\_1y}), per-fold ROC-AUC fluctuates drastically---e.g., from $0.750$ (Fold~0) down to $0.208$ (Fold~2) for the MLP baseline, and from $0.792$ to $0.125$ for the Autoencoder. This explains why single-split reporting is unreliable and why 2,000-resample patient bootstrap CIs are essential.
-    \item \textbf{Clinical Consistency Violations (Figure~\ref{fig:fold_cons}B):} Because \texttt{OS\_1y} and \texttt{PFS\_1y} are predicted by two unconstrained sigmoid heads, models frequently predict $p(\text{PFS\_1y}) > p(\text{OS\_1y})$ (17--35 of 50 patients) and produce binary inconsistencies (\texttt{PFS=1, OS=0}) in 4 patients for MLP and 1--12 patients for Autoencoder variants (lowest in \texttt{AE d128 rall OFF} with $1/50$, highest in \texttt{AE d128 r0.5 ON} with $12/50$). Notice that F1 scores appear higher ($0.50$--$0.66$) than AUC solely because positive class prevalence is $56\%$--$60\%$.
+    \item \textbf{Outer-Fold Dispersion on $N=10$ Patients (Figure~\ref{fig:fold_cons}A--B):} Because each outer validation fold contains only 10 patients (6 positive, 4 negative for \texttt{OS\_1y}), per-fold ROC-AUC fluctuates drastically---e.g., from $0.750$ (Fold~1) down to $0.208$ (Fold~3) for the MLP baseline, and from $0.792$ to $0.125$ for the Autoencoder. This explains why single-split reporting is unreliable and why 2,000-resample patient bootstrap CIs are essential.
+    \item \textbf{Clinical Consistency Violations (Figure~\ref{fig:fold_cons}C):} Because \texttt{OS\_1y} and \texttt{PFS\_1y} are predicted by two unconstrained sigmoid heads, models frequently predict $p(\text{PFS\_1y}) > p(\text{OS\_1y})$ (17--35 of 50 patients) and produce binary inconsistencies (\texttt{PFS=1, OS=0}) in 4 patients for MLP and 1--12 patients for Autoencoder variants (lowest in \texttt{AE d128 rall OFF} with $1/50$, highest in \texttt{AE d128 r0.5 ON} with $12/50$). Notice that F1 scores appear higher ($0.50$--$0.66$) than AUC solely because positive class prevalence is $56\%$--$60\%$.
     \item \textbf{Single-Sequence \& Synthetic-Ratio Linear Controls (Figure~\ref{fig:logreg_controls}):} Testing each MRI modality individually over 10 seeds in Logistic Regression (\texttt{E5}) gives mean OOF AUCs of $0.419/0.416$ (\texttt{T1}), $0.333/0.379$ (\texttt{T1gd}), $0.481/0.507$ (\texttt{T2}), and $0.537/0.539$ (\texttt{Flair}) for \texttt{OS\_1y}/\texttt{PFS\_1y}. Sequence-level permutation testing (\texttt{E7}, 100 permutations over 3 seeds) confirms that even \texttt{Flair} ($p_{\text{upper}}=0.188 / 0.109$) and \texttt{T1gd} ($p_{\text{lower}}=0.149 / 0.139$) lie fully within the random null. Adding synthetic samples (\texttt{E6}) shifts mean AUC by only $[-0.021, +0.019]$ relative to real-only.
 \end{itemize}
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.95\textwidth]{figures/fig9_fold_variance_and_consistency.jpg}
-\caption{(A) Per-fold outer ROC-AUC dispersion across the five 10-patient folds. (B) Raw clinical consistency violations ($\texttt{PFS\_1y} > \texttt{OS\_1y}$) across architectures due to unconstrained independent sigmoid heads.}
+\includegraphics[width=\textwidth]{figures/fig9_fold_variance_and_consistency.jpg}
+\caption{(A--B) Per-fold outer ROC-AUC dispersion across the five 10-patient folds (Autoencoder: $d_{\text{model}}=128$, $r=\text{all}$). (C) Raw clinical consistency violations ($\texttt{PFS\_1y} > \texttt{OS\_1y}$) across architectures due to unconstrained independent sigmoid heads.}
 \label{fig:fold_cons}
 \end{figure}
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.92\textwidth]{figures/fig6_logreg_controls.jpg}
+\includegraphics[width=\textwidth]{figures/fig6_logreg_controls.jpg}
 \caption{Logistic Regression linear controls (10 seeds): \texttt{E4} planted-signal recovery (left), \texttt{E5} per-sequence evaluation showing no single MRI modality separates survival above chance (middle), and \texttt{E6} synthetic ratio sweep confirming no systematic benefit from synthetic augmentation (right).}
 \label{fig:logreg_controls}
 \end{figure}
@@ -380,13 +380,15 @@ ON  & 1.00 & .873 & \textbf{.937} & .963 & \textbf{.982} \\
 
 \begin{figure}[H]
 \centering
-\begin{subfigure}[t]{0.42\textwidth}
+\begin{subfigure}[t]{\textwidth}
     \centering
     \includegraphics[width=\textwidth]{figures/fig4_ae_planted_signal.jpg}
     \caption{Autoencoder planted signal: frozen vs.\ fine-tuned.}
     \label{fig:ae_planted}
-\end{subfigure}\hfill
-\begin{subfigure}[t]{0.55\textwidth}
+\end{subfigure}
+
+\vspace{4pt}
+\begin{subfigure}[t]{\textwidth}
     \centering
     \includegraphics[width=\textwidth]{figures/fig5_logreg_seeds_permutations.jpg}
     \caption{LogReg 30-seed OOF vs.\ 200-permutation null.}
@@ -397,7 +399,7 @@ ON  & 1.00 & .873 & \textbf{.937} & .963 & \textbf{.982} \\
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.68\textwidth]{figures/fig7_mlp_permutations.jpg}
+\includegraphics[width=\textwidth]{figures/fig7_mlp_permutations.jpg}
 \caption{Canonical MLP 200-permutation null histograms (\texttt{Test~2}). Observed AUCs ($0.415$ and $0.388$ at 3 refit epochs) fall comfortably inside the random null ($p=0.74$ and $p=0.79$, with 58\%--60\% of null runs below $0.50$).}
 \label{fig:mlp_perm}
 \end{figure}
