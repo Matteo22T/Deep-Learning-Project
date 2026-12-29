@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 Sanity check della pipeline MLP: serve a capire se le AUC vicine (o sotto) 0.5
 dipendono da un errore nel codice oppure dal fatto che negli embedding non c'è
@@ -156,7 +155,11 @@ def main() -> int:
         )
 
     real_base = base_ids_of(df_real)
-    feat_cols = [c for c in df_real.columns if c.startswith(str(config.preprocessing.features.prefix))]
+    feat_cols = [
+        c
+        for c in df_real.columns
+        if c.startswith(str(config.preprocessing.features.prefix))
+    ]
 
     # ------------------------------------------------------------------
     # Test 0 — Segnale artificiale (controllo positivo garantito)
@@ -165,7 +168,9 @@ def main() -> int:
     rng_sig = np.random.default_rng(base_seed)
     feat_std = df_real[feat_cols].to_numpy(dtype=np.float64).std(axis=0)
     # Per ogni target si scelgono N_SIGNAL_FEATURES feature a caso (diverse tra i target)
-    chosen = rng_sig.choice(len(feat_cols), size=N_SIGNAL_FEATURES * len(targets), replace=False)
+    chosen = rng_sig.choice(
+        len(feat_cols), size=N_SIGNAL_FEATURES * len(targets), replace=False
+    )
     signal_features = {
         t: chosen[i * N_SIGNAL_FEATURES : (i + 1) * N_SIGNAL_FEATURES]
         for i, t in enumerate(targets)
@@ -182,7 +187,10 @@ def main() -> int:
             idx = signal_features[t]
             values[np.ix_(pos, idx)] += delta * feat_std[idx]
         df_sig = pd.concat(
-            [df_sig.drop(columns=feat_cols), pd.DataFrame(values, columns=feat_cols, index=df_sig.index)],
+            [
+                df_sig.drop(columns=feat_cols),
+                pd.DataFrame(values, columns=feat_cols, index=df_sig.index),
+            ],
             axis=1,
         )
 
@@ -194,6 +202,8 @@ def main() -> int:
             scaler = PerSequenceStandardScaler(config)
             agg_tr = aggregate_sequences(scaler.fit_transform(df_tr), config=config)
             agg_va = aggregate_sequences(scaler.transform(df_va), config=config)
+            assert agg_tr.os_1y is not None and agg_tr.pfs_1y is not None
+            assert agg_va.os_1y is not None and agg_va.pfs_1y is not None
             y_tr = {
                 "OS_1y": agg_tr.os_1y.astype(np.float32),
                 "PFS_1y": agg_tr.pfs_1y.astype(np.float32),
@@ -219,7 +229,9 @@ def main() -> int:
         row = {"delta_std": delta}
         for t in targets:
             row[f"{t}_roc_auc"] = float(
-                roc_auc_score(np.concatenate(pooled[t][0]), np.concatenate(pooled[t][1]))
+                roc_auc_score(
+                    np.concatenate(pooled[t][0]), np.concatenate(pooled[t][1])
+                )
             )
         test0_rows.append(row)
         print(
@@ -245,7 +257,9 @@ def main() -> int:
     oof_prob: list[np.ndarray] = []
     for fold in folds:
         val_set = set(fold.val_real_patient_ids)
-        synth_in_val = synth_parents.apply(lambda p: p[0] in val_set or p[1] in val_set)
+        synth_in_val = synth_parents.apply(
+            lambda p, vs=val_set: p[0] in vs or p[1] in vs
+        )
 
         df_train = pd.concat(
             [
@@ -267,7 +281,9 @@ def main() -> int:
         agg_train = aggregate_sequences(scaler.fit_transform(df_train), config=cfg_rs)
         agg_val = aggregate_sequences(scaler.transform(df_val), config=cfg_rs)
 
-        y_train = np.array(["__" in pid for pid in agg_train.patient_ids], dtype=np.float32)
+        y_train = np.array(
+            ["__" in pid for pid in agg_train.patient_ids], dtype=np.float32
+        )
         y_val = np.array(["__" in pid for pid in agg_val.patient_ids], dtype=np.int64)
 
         probs = fit_and_predict(
@@ -295,22 +311,31 @@ def main() -> int:
         print(f"  fold {fold.fold_idx}: AUC = {auc:.3f}")
 
     test1_df = pd.DataFrame(test1_rows)
-    test1_oof_auc = float(roc_auc_score(np.concatenate(oof_true), np.concatenate(oof_prob)))
+    test1_oof_auc = float(
+        roc_auc_score(np.concatenate(oof_true), np.concatenate(oof_prob))
+    )
     test1_df.to_csv(out_dir / "test1_real_vs_synthetic_folds.csv", index=False)
     print(f"  AUC complessiva (OOF) = {test1_oof_auc:.3f}")
 
     # ------------------------------------------------------------------
     # Test 2 — Etichette permutate
     # ------------------------------------------------------------------
-    print(f"\nTest 2: etichette permutate ({args.n_permutations} permutazioni, {args.epochs} epoche)")
+    print(
+        f"\nTest 2: etichette permutate ({args.n_permutations} permutazioni, {args.epochs} epoche)"
+    )
 
     # Etichette a livello paziente (devono essere uguali in tutti i timepoint)
     labels_by_patient = (
-        df_real[targets].assign(base_id=real_base).groupby("base_id")[targets].agg(["min", "max"])
+        df_real[targets]
+        .assign(base_id=real_base)
+        .groupby("base_id")[targets]
+        .agg(["min", "max"])
     )
     for t in targets:
         if not (labels_by_patient[(t, "min")] == labels_by_patient[(t, "max")]).all():
-            raise ValueError(f"Etichetta {t} diversa tra timepoint dello stesso paziente.")
+            raise ValueError(
+                f"Etichetta {t} diversa tra timepoint dello stesso paziente."
+            )
     patient_labels = pd.DataFrame(
         {t: labels_by_patient[(t, "min")].astype(int) for t in targets}
     )
@@ -348,18 +373,27 @@ def main() -> int:
                 pp = aggregate_predictions_to_patient_level(
                     patient_ids=agg_va.patient_ids,
                     base_patient_ids=agg_va.base_patient_ids,
-                    y_true=labels.loc[agg_va.base_patient_ids, t].to_numpy(dtype=np.int64),
+                    y_true=labels.loc[agg_va.base_patient_ids, t].to_numpy(
+                        dtype=np.int64
+                    ),
                     y_prob=probs[t],
                 )
                 pooled[t][0].append(pp.y_true)
                 pooled[t][1].append(pp.y_prob)
         return {
-            t: float(roc_auc_score(np.concatenate(pooled[t][0]), np.concatenate(pooled[t][1])))
+            t: float(
+                roc_auc_score(
+                    np.concatenate(pooled[t][0]), np.concatenate(pooled[t][1])
+                )
+            )
             for t in targets
         }
 
     observed = run_cv(patient_labels)
-    print("  etichette vere: " + ", ".join(f"{t} AUC = {observed[t]:.3f}" for t in targets))
+    print(
+        "  etichette vere: "
+        + ", ".join(f"{t} AUC = {observed[t]:.3f}" for t in targets)
+    )
 
     rng = np.random.default_rng(base_seed)
     perm_rows = []
@@ -368,7 +402,9 @@ def main() -> int:
         shuffled = patient_labels.iloc[rng.permutation(len(patient_labels))].to_numpy()
         perm_labels = pd.DataFrame(shuffled, index=patient_ids_sorted, columns=targets)
         aucs = run_cv(perm_labels)
-        perm_rows.append({"permutation": k, **{f"{t}_roc_auc": aucs[t] for t in targets}})
+        perm_rows.append(
+            {"permutation": k, **{f"{t}_roc_auc": aucs[t] for t in targets}}
+        )
         if (k + 1) % 20 == 0:
             print(f"  {k + 1}/{args.n_permutations} permutazioni fatte")
 
@@ -411,7 +447,9 @@ def main() -> int:
         json.dump(summary, handle, indent=2)
 
     # Figura: distribuzione dell'AUC con etichette permutate vs etichette vere
-    fig, axes = plt.subplots(1, len(targets), figsize=(5 * len(targets), 4), sharey=True)
+    fig, axes = plt.subplots(
+        1, len(targets), figsize=(5 * len(targets), 4), sharey=True
+    )
     for ax, t in zip(np.atleast_1d(axes), targets):
         ax.hist(perm_df[f"{t}_roc_auc"], bins=20, color="#9aa7b8", edgecolor="white")
         ax.axvline(0.5, color="black", linestyle=":", label="caso (0.5)")

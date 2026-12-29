@@ -23,8 +23,8 @@ from __future__ import annotations
 
 import argparse
 import logging
-from dataclasses import asdict
 import sys
+from dataclasses import asdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -137,9 +137,7 @@ def _resolve_fixed_spec(
     p2 = config.autoencoder.phase2
 
     latent_dim = int(frozen.get("latent_dim", arch.latent_dim))
-    clf_hidden = tuple(
-        int(u) for u in frozen.get("clf_hidden_units", p2.hidden_units)
-    )
+    clf_hidden = tuple(int(u) for u in frozen.get("clf_hidden_units", p2.hidden_units))
     clf_dropout = float(frozen.get("clf_dropout", p2.dropout))
     clf_l2 = float(frozen.get("clf_l2", p2.l2))
     candidate_id = str(frozen.get("candidate_id", f"fixed_k{latent_dim}"))
@@ -653,7 +651,9 @@ def main() -> None:
                         "synthetic_ratio": ratio,
                         "mean_n_synth_outer": n_synth_mean,
                         "attention_on": attn_on,
-                        "freeze_encoder": bool(config.autoencoder.phase2.freeze_encoder),
+                        "freeze_encoder": bool(
+                            config.autoencoder.phase2.freeze_encoder
+                        ),
                         "target": target,
                         "metric": metric,
                         "oof_point_estimate": oof_ci.point_estimate,

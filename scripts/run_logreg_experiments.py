@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 Esperimenti con la regressione logistica: c'è segnale su OS_1y / PFS_1y negli
 embedding BrainIAC?
@@ -59,6 +58,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -683,7 +683,7 @@ def main() -> int:
         ]
         perm = pd.DataFrame(rows).sort_values("permutation")
         perm.to_csv(out_dir / "tables" / "e3_permutation_aucs.csv", index=False)
-        e3 = {"seed": seed, "n_permutations": len(perm)}
+        e3: dict[str, Any] = {"seed": seed, "n_permutations": len(perm)}
         for t in TARGETS:
             null = perm[f"{t}_roc_auc"].to_numpy()
             e3[t] = {
@@ -840,16 +840,20 @@ def main() -> int:
         ]
         e7 = pd.DataFrame(rows).sort_values(["view", "permutation"])
         e7.to_csv(out_dir / "tables" / "e7_sequence_permutations.csv", index=False)
-        e7_sum = {"seeds": seeds_e7, "n_permutations": int(args.n_permutations_seq)}
+        e7_sum: dict[str, Any] = {
+            "seeds": seeds_e7,
+            "n_permutations": int(args.n_permutations_seq),
+        }
         print(f"E7 ({time.time() - t0:.0f}s):")
         for v, g in e7.groupby("view", sort=False):
+            v_key = str(v)
             obs = g[g["permutation"] == -1].iloc[0]
             null = g[g["permutation"] >= 0]
-            e7_sum[v] = {}
+            e7_sum[v_key] = {}
             for t in TARGETS:
                 n = null[f"{t}_roc_auc"].to_numpy()
                 o = float(obs[f"{t}_roc_auc"])
-                e7_sum[v][t] = {
+                e7_sum[v_key][t] = {
                     "observed_auc_mean_3_seeds": o,
                     "null": _ci(n),
                     # Due code: quanto è insolito il valore vero, sopra o sotto
@@ -857,10 +861,10 @@ def main() -> int:
                     "p_value_lower": float(((n <= o).sum() + 1) / (len(n) + 1)),
                 }
                 print(
-                    f"  {v} {t}: vera {o:.3f} | caso media {n.mean():.3f} "
+                    f"  {v_key} {t}: vera {o:.3f} | caso media {n.mean():.3f} "
                     f"[{np.percentile(n, 2.5):.3f}, {np.percentile(n, 97.5):.3f}] | "
-                    f"p sopra {e7_sum[v][t]['p_value_upper']:.3f}, "
-                    f"p sotto {e7_sum[v][t]['p_value_lower']:.3f}"
+                    f"p sopra {e7_sum[v_key][t]['p_value_upper']:.3f}, "
+                    f"p sotto {e7_sum[v_key][t]['p_value_lower']:.3f}"
                 )
         summary["e7_sequence_permutation"] = e7_sum
         save()
