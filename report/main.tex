@@ -71,22 +71,48 @@ noise-reduced latent space, and then train classifiers on top of this representa
 % ============================================================================
 \section{Dataset \& Preprocessing}
 
-All inputs consist of pre-extracted feature vectors from \textbf{BrainIAC}, a ViT-B/16 foundation model pre-trained on 3D brain MRIs via self-supervised learning (first patch token, 768 dimensions per MRI sequence). Automated integrity verification (\texttt{validate\_data.py}) confirms zero missing or non-finite values, exact sequence completeness (\texttt{T1}, \texttt{T1gd}, \texttt{T2}, \texttt{Flair} for every scan), label consistency across sequences, and zero clinically invalid \texttt{(OS\_1y=0, PFS\_1y=1)} records across all four files:
+Each MRI exam is represented by 768-dimensional embeddings extracted from \textbf{BrainIAC} (a ViT-B/16 foundation model pre-trained on 3D brain MRIs) across four sequences: \texttt{T1}, \texttt{T1gd}, \texttt{T2}, and \texttt{Flair}. 
+Combining the two binary targets (\texttt{OS\_1y}, \texttt{PFS\_1y}) defines three clinically valid states:
+\begin{itemize}\setlength\itemsep{1pt}
+    \item \textbf{Deceased/Progressed} \texttt{(0,0)}: deceased within 1 year;
+    \item \textbf{Alive with Progression} \texttt{(1,0)}: alive at 1 year, but with disease relapse/progression;
+    \item \textbf{Alive, Progression-Free} \texttt{(1,1)}: alive and progression-free at 1 year.
+\end{itemize}
+A fourth theoretical combination \texttt{(OS\_1y=0, PFS\_1y=1)} is clinically impossible because a patient cannot be progression-free at 1 year without being alive ($\texttt{PFS\_1y} \le \texttt{OS\_1y}$). 
+
+Automated data checks confirm that all datasets are clean: there are no missing values, every scan has all four sequences, labels match across sequences, and no invalid \texttt{(OS\_1y=0, PFS\_1y=1)} cases exist in any dataset:
+
 \begin{itemize}\setlength\itemsep{2pt}
-    \item \textbf{Internal Real Cohort (\texttt{real\_with\_labels.csv}):} 252 rows corresponding to 63 timepoints from \textbf{50 unique patients} (37 single-scan; 13 dual-scan longitudinal patients). Joint clinical states at patient level: 20 \texttt{(0,0)} (40\%, deceased/progressed), 2 \texttt{(1,0)} (4\%, alive with progression), and 28 \texttt{(1,1)} (56\%, alive progression-free). Overall positive rates are 60\% for \texttt{OS\_1y} and 56\% for \texttt{PFS\_1y}.
-    \item \textbf{Synthetic Cohort (\texttt{synthetic\_with\_labels.csv}):} 900 rows = \textbf{225 synthetic timepoints} generated via Med-DDPM inpainting by pairing 47 internal patients (\texttt{A<host>\_\_B<donor>}). Joint states: 92 \texttt{(0,0)} (40.9\%) and 133 \texttt{(1,1)} (59.1\%); discordant \texttt{(1,0)} cases are absent because only concordant donors were paired.
-    \item \textbf{External Hold-Out Cohort (\texttt{real\_without\_labels.csv} + GT):} 48 rows = \textbf{12 unique patients} (9 \texttt{(1,1)}, 3 \texttt{(0,0)}). Ancestry verification confirms 100\% isolation from synthetic parents; it remains untouched as internal CV showed no signal above chance.
+    \item \textbf{Internal Real Cohort (\texttt{real\_with\_labels.csv}):} 252 rows corresponding to 63 timepoints from \textbf{50 unique patients} (37 single-scan; 13 longitudinal patients with \texttt{baseline} and \texttt{pre-bx} scans):
+    40\% \emph{Deceased/Progressed}, 4\% \emph{Alive with Progression}, and 56\% \emph{Alive, Progression-Free}.
+    \item \textbf{Synthetic Cohort (\texttt{synthetic\_with\_labels.csv}):} 900 rows = \textbf{225 synthetic timepoints} generated via Med-DDPM inpainting by combining 47 internal patients (\texttt{A<host>\_\_B<donor>}), with 92 \texttt{(0,0)} (40.9\%) and 133 \texttt{(1,1)} (59.1\%) cases and zero \texttt{(1,0)} samples.
+    \item \textbf{External Hold-Out Cohort (\texttt{real\_without\_labels.csv} + GT):} 48 rows = \textbf{12 unique patients} (9 \texttt{(1,1)}, 3 \texttt{(0,0)}); all model selection and evaluation in this report are conducted via 5 $\times$ 4 Nested CV on the internal cohort.
 \end{itemize}
 
-\textbf{Anti-Leakage Splitting Protocol:}
+\subsection{Data Splitting to Prevent Leakage:}
 \begin{enumerate}\setlength\itemsep{2pt}
-    \item \emph{Patient-Level Stratified Grouping:} Patient IDs are canonicalized by stripping timepoint suffixes (e.g., \texttt{PCNSL041\_baseline} $\rightarrow$ \texttt{PCNSL041}). Both outer (5-fold, $\sim 40$ train / $10$ val patients) and inner (4-fold, $\sim 30$ train / $10$ val patients) splits apply \texttt{StratifiedKFold} over the 50 unique patients stratified by the 3 valid clinical states, then expand patient IDs back to timepoints so dual scans always remain in the same fold.
-    \item \emph{Dynamic Ancestry Graph Filtering:} A custom parser extracts $(\text{Host A}, \text{Donor B})$ from every synthetic ID. In outer folds, synthetic \texttt{A\_\_B} is eligible only if $\text{A} \notin \text{Val}_{\text{outer}}$ and $\text{B} \notin \text{Val}_{\text{outer}}$ (typically leaving $\sim 125$--$161$ of $225$ synthetics per fold). In inner folds, we enforce the stricter condition $\text{A}, \text{B} \in \text{Train}_{\text{inner}}$, guaranteeing zero overlap with both inner and outer validation sets.
-    \item \emph{Nested Quota Sampling:} When sweeping synthetic ratios $r \in \{0.5, 1.0, 1.5, 2.0, \text{all}\}$ (relative to $n_{\text{real\_train}}$), a single fold-seeded permutation of eligible synthetics is sliced by prefix (\texttt{pool[:k]}), so larger augmentation pools strictly contain smaller ones without sampling noise.
+    \item \emph{Patient-Level Grouping:}
+    We clean up patient IDs by removing the timepoint suffixes at the end (e.g.,
+    \texttt{PCNSL041\_baseline} $\rightarrow$
+    \texttt{PCNSL041}) and run \texttt{StratifiedKFold} on the 50 unique patients
+    across the three clinical states
+    (5 outer folds: $40$ train / $10$ val; 4 inner folds:
+    $30$ train / $10$ val). All scans from a patient are assigned to the same fold,
+    so the 13 dual-timepoint patients never split across train and validation.
+    At evaluation time, their predicted probabilities are averaged per patient,
+    giving every subject equal weight.
+    \item \emph{Synthetic Parent Filtering:} From each synthetic ID \texttt{A\_\_B}, we extract Host~A and Donor~B.
+    In both outer and inner folds, a synthetic scan \texttt{A\_\_B} is added to the training set only if both parents (A and B) are in that fold's training set; if even one of the two parents is in validation, the synthetic scan is discarded to prevent leakage.
+    \item \emph{Nested Synthetic Quotas:} When testing increasing synthetic amounts ($0.5, 1.0, 1.5, 2.0, \text{all}$ relative to the real training patients), we shuffle eligible synthetics once per fold and take the first $k$ samples, so larger sets always include the smaller ones.
+    This guarantees that any performance change is due to the quantity of synthetic data, not random sampling noise.
 \end{enumerate}
 
-\textbf{Per-Sequence Standardization \& Feature Views:}
-Raw BrainIAC embeddings suffer from massive common-mode collinearity (mean inter-patient cosine similarity $\approx 0.98$) driven by global brain volume morphology, while \texttt{T2} exhibits lower raw alignment ($0.865$--$0.907$) with \texttt{T1}/\texttt{T1gd}/\texttt{Flair} ($0.940$--$0.955$). Inside every split, \texttt{PerSequenceStandardScaler} fits mean $\mu_s$ and standard deviation $\sigma_s$ independently per MRI sequence $s$ \emph{using only the real training patients}, and applies $(x_s - \mu_s)/\max(\sigma_s, \epsilon)$ to real training, validation, and synthetic data. Standardized sequences are then aggregated per timepoint into one of three representations: \texttt{mean} ($768$-d average across the 4 sequences), \texttt{concat} ($3{,}072$-d ordered concatenation), or \texttt{tokens} ($(4, 768)$ ordered tensor \texttt{[T1, T1gd, T2, Flair]}).
+\subsection{Per-Sequence Standardization:}
+
+As confirmed by our exploratory analysis (Section da mettere, Figure da mettere), raw BrainIAC embeddings of different patients are almost identical because they are dominated by general brain anatomy, 
+and \texttt{T2} differs in alignment from \texttt{T1}/\texttt{T1gd}/\texttt{Flair}.
+To remove this shared background and bring each modality onto its own scale without data leakage, inside every fold we apply Z-score normalization separately for each sequence $s$: $\mu_s$ and $\sigma_s$ are computed exclusively on the real training patients of that fold, and then used to normalize the training, validation, and synthetic data.
+Standardized sequences are then aggregated per timepoint into one of three representations: \texttt{mean} ($768$-d average across the 4 sequences), \texttt{concat} ($3{,}072$-d ordered concatenation), or \texttt{tokens} ($(4, 768)$ ordered tensor \texttt{[T1, T1gd, T2, Flair]}).
 
 % ============================================================================
 % 3. MODELS

@@ -1,5 +1,5 @@
 # Fdb version 4
-["pdflatex"] 1798622068.64327 "/Users/matteotocci/Desktop/Università/Magistrale/1°anno/DeepLearning/Progetto/ProgettoDL/report/main.tex" "/Users/matteotocci/Desktop/Università/Magistrale/1°anno/DeepLearning/Progetto/ProgettoDL/report/main.pdf" "main" 1798622069.40067 0
+["pdflatex"] 1798667160.42325 "/Users/matteotocci/Desktop/Università/Magistrale/1°anno/DeepLearning/Progetto/ProgettoDL/report/main.tex" "/Users/matteotocci/Desktop/Università/Magistrale/1°anno/DeepLearning/Progetto/ProgettoDL/report/main.pdf" "main" 1798667161.19797 0
   "/Users/matteotocci/Desktop/Università/Magistrale/1°anno/DeepLearning/Progetto/ProgettoDL/report/figures/fig10_mlp_oof_roc.jpg" 1798579484.87011 190757 3e8de2b88ad804f5886256d565097307 ""
   "/Users/matteotocci/Desktop/Università/Magistrale/1°anno/DeepLearning/Progetto/ProgettoDL/report/figures/fig1_target_distribution.jpg" 1798579484.87201 491834 0aefc4336d547c0a292030138014b5e6 ""
   "/Users/matteotocci/Desktop/Università/Magistrale/1°anno/DeepLearning/Progetto/ProgettoDL/report/figures/fig2_cosine_dominance.jpg" 1798579484.87496 736547 914e92e83dc2d67aa7c8aa88f4c7ba53 ""
@@ -10,9 +10,9 @@
   "/Users/matteotocci/Desktop/Università/Magistrale/1°anno/DeepLearning/Progetto/ProgettoDL/report/figures/fig7_mlp_permutations.jpg" 1798579484.88393 151868 40ce7b6a055ca30f40f534c0476d4e54 ""
   "/Users/matteotocci/Desktop/Università/Magistrale/1°anno/DeepLearning/Progetto/ProgettoDL/report/figures/fig8_ae_phase1_phase2_sweep.jpg" 1798579484.88519 265919 a16ec74480a51b7001706a2a8a17c952 ""
   "/Users/matteotocci/Desktop/Università/Magistrale/1°anno/DeepLearning/Progetto/ProgettoDL/report/figures/fig9_fold_variance_and_consistency.jpg" 1798579484.88615 286828 3433f0eadac4d724cf709df859e4901c ""
-  "/Users/matteotocci/Desktop/Università/Magistrale/1°anno/DeepLearning/Progetto/ProgettoDL/report/main.aux" 1798622069.29204 12127 fb7dd7a30d2ce9177a936096478ce8cd "pdflatex"
-  "/Users/matteotocci/Desktop/Università/Magistrale/1°anno/DeepLearning/Progetto/ProgettoDL/report/main.out" 1798622069.29289 3491 e243ec681311260fd2df8d37a9e177f3 "pdflatex"
-  "/Users/matteotocci/Desktop/Università/Magistrale/1°anno/DeepLearning/Progetto/ProgettoDL/report/main.tex" 1798622067.45656 40751 c6ef00c9fb5092085b2b7a28025ce3fe ""
+  "/Users/matteotocci/Desktop/Università/Magistrale/1°anno/DeepLearning/Progetto/ProgettoDL/report/main.aux" 1798667161.0897 12404 bdb8db1fc2ced824befb5e56c4808c96 "pdflatex"
+  "/Users/matteotocci/Desktop/Università/Magistrale/1°anno/DeepLearning/Progetto/ProgettoDL/report/main.out" 1798667161.09051 3937 c52b830bb47159ee7c79343b229b7f88 "pdflatex"
+  "/Users/matteotocci/Desktop/Università/Magistrale/1°anno/DeepLearning/Progetto/ProgettoDL/report/main.tex" 1798667160.22914 41212 97f3df3f55fc0b7d9de59290f114af20 ""
   "/usr/local/texlive/2026/texmf-dist/fonts/enc/dvips/lm/lm-ec.enc" 1254269338 2375 baa924870cfb487815765f9094cf3728 ""
   "/usr/local/texlive/2026/texmf-dist/fonts/enc/dvips/lm/lm-mathit.enc" 1202520719 2405 5dcf2c1b967ee25cc46c58cd52244aed ""
   "/usr/local/texlive/2026/texmf-dist/fonts/enc/dvips/lm/lm-mathsy.enc" 1202520719 2840 216e6e45ad352e2456e1149f28885bee ""
