@@ -342,12 +342,7 @@ INPUT /usr/local/texlive/2026/texmf-dist/fonts/tfm/public/lm/ec-lmtk10.tfm
 INPUT /usr/local/texlive/2026/texmf-dist/fonts/tfm/public/lm/ec-lmtk10.tfm
 INPUT /usr/local/texlive/2026/texmf-dist/fonts/tfm/public/lm/ec-lmr9.tfm
 INPUT /usr/local/texlive/2026/texmf-dist/fonts/tfm/public/lm/ec-lmbx9.tfm
-INPUT /usr/local/texlive/2026/texmf-dist/fonts/tfm/public/lm/rm-lmr9.tfm
-INPUT /usr/local/texlive/2026/texmf-dist/fonts/tfm/public/lm/lmmi9.tfm
-INPUT /usr/local/texlive/2026/texmf-dist/fonts/tfm/public/lm/lmsy9.tfm
-INPUT /usr/local/texlive/2026/texmf-dist/fonts/tfm/public/amsfonts/symbols/msam10.tfm
-INPUT /usr/local/texlive/2026/texmf-dist/fonts/tfm/public/amsfonts/symbols/msbm10.tfm
-INPUT /usr/local/texlive/2026/texmf-dist/fonts/tfm/public/lm/ec-lmtt9.tfm
+INPUT /usr/local/texlive/2026/texmf-dist/fonts/tfm/public/lm/ec-lmtti10.tfm
 INPUT /Users/matteotocci/Desktop/Università/Magistrale/1°anno/DeepLearning/Progetto/ProgettoDL/report/figures/fig1_target_distribution.jpg
 INPUT /Users/matteotocci/Desktop/Università/Magistrale/1°anno/DeepLearning/Progetto/ProgettoDL/report/figures/fig1_target_distribution.jpg
 INPUT /Users/matteotocci/Desktop/Università/Magistrale/1°anno/DeepLearning/Progetto/ProgettoDL/report/figures/fig1_target_distribution.jpg
@@ -360,6 +355,11 @@ INPUT /Users/matteotocci/Desktop/Università/Magistrale/1°anno/DeepLearning/Pro
 INPUT /Users/matteotocci/Desktop/Università/Magistrale/1°anno/DeepLearning/Progetto/ProgettoDL/report/figures/fig2_cosine_dominance.jpg
 INPUT /Users/matteotocci/Desktop/Università/Magistrale/1°anno/DeepLearning/Progetto/ProgettoDL/report/figures/fig2_cosine_dominance.jpg
 INPUT /Users/matteotocci/Desktop/Università/Magistrale/1°anno/DeepLearning/Progetto/ProgettoDL/report/figures/fig2_cosine_dominance.jpg
+INPUT /usr/local/texlive/2026/texmf-dist/fonts/tfm/public/lm/rm-lmr9.tfm
+INPUT /usr/local/texlive/2026/texmf-dist/fonts/tfm/public/lm/lmmi9.tfm
+INPUT /usr/local/texlive/2026/texmf-dist/fonts/tfm/public/lm/lmsy9.tfm
+INPUT /usr/local/texlive/2026/texmf-dist/fonts/tfm/public/amsfonts/symbols/msam10.tfm
+INPUT /usr/local/texlive/2026/texmf-dist/fonts/tfm/public/amsfonts/symbols/msbm10.tfm
 INPUT /Users/matteotocci/Desktop/Università/Magistrale/1°anno/DeepLearning/Progetto/ProgettoDL/report/figures/fig3_latent_pca_umap.jpg
 INPUT /Users/matteotocci/Desktop/Università/Magistrale/1°anno/DeepLearning/Progetto/ProgettoDL/report/figures/fig3_latent_pca_umap.jpg
 INPUT /Users/matteotocci/Desktop/Università/Magistrale/1°anno/DeepLearning/Progetto/ProgettoDL/report/figures/fig3_latent_pca_umap.jpg
@@ -370,6 +370,7 @@ INPUT /usr/local/texlive/2026/texmf-dist/fonts/tfm/public/lm/rm-lmbx7.tfm
 INPUT /usr/local/texlive/2026/texmf-dist/fonts/tfm/public/lm/rm-lmbx5.tfm
 INPUT /usr/local/texlive/2026/texmf-dist/fonts/tfm/public/lm/rm-lmbx9.tfm
 INPUT /usr/local/texlive/2026/texmf-dist/fonts/tfm/public/lm/rm-lmbx6.tfm
+INPUT /usr/local/texlive/2026/texmf-dist/fonts/tfm/public/lm/ec-lmtt9.tfm
 INPUT /Users/matteotocci/Desktop/Università/Magistrale/1°anno/DeepLearning/Progetto/ProgettoDL/report/figures/fig10_mlp_oof_roc.jpg
 INPUT /Users/matteotocci/Desktop/Università/Magistrale/1°anno/DeepLearning/Progetto/ProgettoDL/report/figures/fig10_mlp_oof_roc.jpg
 INPUT /Users/matteotocci/Desktop/Università/Magistrale/1°anno/DeepLearning/Progetto/ProgettoDL/report/figures/fig10_mlp_oof_roc.jpg
@@ -437,5 +438,5 @@ INPUT /usr/local/texlive/2026/texmf-dist/fonts/type1/public/lm/lmtk10.pfb
 INPUT /usr/local/texlive/2026/texmf-dist/fonts/type1/public/lm/lmtt10.pfb
 INPUT /usr/local/texlive/2026/texmf-dist/fonts/type1/public/lm/lmtt8.pfb
 INPUT /usr/local/texlive/2026/texmf-dist/fonts/type1/public/lm/lmtt9.pfb
-INPUT /usr/local/texlive/2026/texmf-dist/fonts/type1/public/amsfonts/symbols/msbm10.pfb
+INPUT /usr/local/texlive/2026/texmf-dist/fonts/type1/public/lm/lmtti10.pfb
 INPUT /usr/local/texlive/2026/texmf-dist/fonts/type1/public/amsfonts/symbols/msbm7.pfb

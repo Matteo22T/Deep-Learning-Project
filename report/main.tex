@@ -120,8 +120,17 @@ Standardized sequences are then aggregated per timepoint into one of three repre
 \section{Models}
 
 \subsection{Implementation}
-All models are implemented modularly in TensorFlow/Keras and scikit-learn with deterministic CPU execution (\texttt{CUDA\_VISIBLE\_DEVICES="-1"}, \texttt{TF\_DETERMINISTIC\_OPS="1"}, \texttt{seed=42}). Figure~\ref{fig:arch_schema} illustrates the Two-Phase Multi-Sequence Autoencoder alongside the leak-free 5$\times$4 Nested CV pipeline.
+In Section~1, we motivated the need to exploit synthetic MRI embeddings without relying on their unverified labels. 
+To turn that idea into a concrete architecture, we implement a \textbf{Two-Phase Multi-Sequence Autoencoder} that separates representation learning from clinical outcome prediction: 
+\begin{itemize}
+    \item \textbf{Phase~1} Learns a compact latent representation of the four MRI sequences using only unlabeled, leak-free synthetic scans
+    \item \textbf{Phase~2} Uses the learned encoder to predict \texttt{OS\_1y} and \texttt{PFS\_1y} on real patients only. 
+\end{itemize}
+This design reduces the number of parameters trained on the small real dataset. 
+It also enables two clean comparisons under identical folds: comparing a real-only MLP baseline against the autoencoder without attention measures the effect of synthetic pre-training, while turning attention on and off isolates the contribution of cross-sequence interaction.
 
+All models are implemented 
+in TensorFlow/Keras with deterministic CPU execution (\texttt{seed=42}) under the exact same patient folds and preprocessing. Figure~\ref{fig:arch_schema} illustrates the overall Two-Phase Autoencoder and Nested CV pipeline.
 \begin{figure}[H]
 \centering
 \resizebox{\textwidth}{!}{%
@@ -209,28 +218,52 @@ All models are implemented modularly in TensorFlow/Keras and scikit-learn with d
 
 \node[cvstep, anchor=north west] (cv1) at ([xshift=0.3cm, yshift=-0.28cm]legend.south west) {\textbf{5-Outer $\times$ 4-Inner Patient CV}\\Stratified by 3 clinical strata};
 \node[cvstep, right=0.45cm of cv1] (cv2) {\textbf{Per-Seq Z-Score}\\Fit on real train only};
-\node[cvstep, right=0.45cm of cv2] (cv3) {\textbf{Ancestry Filter}\\Exclude \texttt{A\_\_B} if $\text{A},\text{B} \in \text{Val}$};
+\node[cvstep, right=0.45cm of cv2] (cv3) {\textbf{Synthetic Parent Filter}\\Exclude \texttt{A\_\_B} if $\text{A},\text{B} \in \text{Val}$};
 \node[cvstep, right=0.45cm of cv3] (cv4) {\textbf{Refit \& Patient Eval}\\$E_{\text{med}}$ epochs + 2000 Bootstrap CI};
 \draw[->, thick, draw=accent] (cv1) -- (cv2);
 \draw[->, thick, draw=accent] (cv2) -- (cv3);
 \draw[->, thick, draw=accent] (cv3) -- (cv4);
 \end{tikzpicture}%
 }
-\caption{Two-Phase Multi-Sequence Autoencoder architecture and anti-leakage Nested CV protocol. Phase~1 learns a compressed latent code $z$ from leak-free synthetic embeddings without labels; Phase~2 transfers the encoder weights (frozen or fine-tuned) to predict \texttt{OS\_1y} and \texttt{PFS\_1y} on real patients.}
+\caption{Two-Phase Multi-Sequence Autoencoder architecture and anti-leakage Nested CV pipeline.}
 \label{fig:arch_schema}
 \end{figure}
 
-\textbf{Non-trivial Architectural \& Training Details:}
+\newpage
+
+\subsubsection{Two-Phase Multi-Sequence Autoencoder}
+
+\textbf{Shared Encoder (Phase~1 \& Phase~2):}
 \begin{itemize}\setlength\itemsep{2pt}
-    \item \textbf{Tokenized Input \& Positional Modality Embedding:} In the Autoencoder, each scan enters as $(B, 4, 768)$. A shared \texttt{Dense}($d_{\text{model}}$, no bias) + \texttt{LayerNorm} projects each modality into $d_{\text{model}} \in \{64, 128\}$. Because both this projection and \texttt{MultiHeadAttention} are permutation-equivariant across tokens, a learnable \texttt{SequencePositionalEmbedding} $(1, 4, d_{\text{model}})$ (initialized with $\mathcal{N}(0, 0.02^2)$ so it does not overwhelm normalized features at epoch~0) identifies \texttt{T1}, \texttt{T1gd}, \texttt{T2}, and \texttt{Flair}.
-    \item \textbf{Clean Self-Attention Ablation Switch:} With \texttt{Attention ON}, a Pre-LN 4-head \texttt{MultiHeadAttention} block with residual connection enables cross-sequence interaction before a per-token GELU FFN (expansion factor 2). With \texttt{Attention OFF}, only the per-token FFN remains, isolating the contribution of inter-sequence attention.
-    \item \textbf{Ordered Compression \& Unbounded Reconstruction:} \texttt{Flatten} preserves modality order from $(B, 4, d_{\text{model}})$ to $(B, 4 d_{\text{model}})$ before projecting to the linear bottleneck $z \in \mathbb{R}^k$ ($k \in \{16, 32, 64\}$). Keeping $z$ linear avoids clipping signed representations. The decoder uses \texttt{Dense}($4 d_{\text{model}}$, GELU), \texttt{Reshape}, its own \texttt{SequencePositionalEmbedding}, and a linear \texttt{Dense}(768) output---essential because Z-scored targets are unbounded real numbers.
-    \item \textbf{Two-Phase Coupling \& Inner-CV Reuse:} Phase~1 trains strictly on leak-free synthetics (labels stripped, gradient \texttt{clipnorm=1.0}, 15\% group-level validation split for early stopping on MSE). In Phase~2, the decoder is discarded and two independent sigmoid heads (\texttt{OS\_1y}, \texttt{PFS\_1y}) are trained on real patients only. When \texttt{freeze\_encoder=True}, the encoder is invoked with \texttt{training=False} so internal encoder dropout never injects stochastic noise into $z$. Training Phase~1 once per $k$ per inner split cuts pre-training cost by $8\times$.
-    \item \textbf{Baseline Models \& Patient Aggregation:} The \textbf{MLP baseline} maps \texttt{mean} or \texttt{concat} vectors through ReLU+Dropout+L2 hidden layers to two sigmoid heads. The \textbf{Logistic Regression control} fits independent per-target L2 classifiers (with optional fold-local $\text{PCA}_{10}$). Longitudinal predictions are averaged per unique patient (\texttt{mean\_prob}) before computing ROC-AUC, F1, Accuracy, and 2,000-resample stratified bootstrap 95\% CIs.
+    \item \emph{Shared Projection \& Sequence Positional Embedding:} Rather than merging the four MRI sequences into a single flat vector, the encoder keeps them as four separate tokens so each sequence can be processed distinctly while sharing a common projection layer to limit the number of parameters. Because both a shared projection and self-attention are order-invariant, we add a learnable sequence embedding (initialized near zero so it does not drown normalized features at the start of training) to let the network distinguish \texttt{T1}, \texttt{T1gd}, \texttt{T2}, and \texttt{Flair}.
+
+    \item \emph{Attention Layer Switch (\texttt{ON} vs.\ \texttt{OFF}):} To measure whether cross-sequence interaction actually helps, we design an ablation switch: when \texttt{Attention ON} is active, a self-attention layer lets the four MRI sequences exchange information before passing through the feed-forward network (FFN). When \texttt{Attention OFF} is set, the self-attention layer is removed and each sequence passes through the FFN independently, allowing us to measure the exact contribution of attention.
+
+    \item \emph{Ordered Linear Bottleneck:} We then flatten the four tokens in fixed order rather than pooling across them, keeping track of which sequence each feature comes from, and project them into a linear latent bottleneck $z$. Leaving $z$ linear avoids clipping the positive and negative values produced by Z-score normalization.
 \end{itemize}
 
+\textbf{Decoder (Phase~1 Only):}
+\begin{itemize}\setlength\itemsep{2pt}
+    \item \emph{Linear Reconstruction:} The decoder reverses the compression of $z$ with its own sequence embedding and a linear output layer, allowing it to reconstruct both positive and negative Z-score values without range restrictions. After Phase~1, the decoder is discarded.
+\end{itemize}
+
+\textbf{Classification \& Encoder Adaptation (Phase~2 Only):}
+\begin{itemize}\setlength\itemsep{2pt}
+    \item \emph{Frozen vs.\ Fine-Tuned Encoder:} During Phase~2, we attach a compact classification head to $z$ and test two ways of using the pre-trained encoder. With a \textbf{frozen} encoder, its weights remain locked (and run in inference mode so internal dropout adds no noise to $z$), meaning only the small classification head is trained on real patients, minimizing overfitting on the small dataset. With a \textbf{fine-tuned} encoder, its weights are updated jointly with the classifier at a lower learning rate, allowing $z$ to adapt toward survival-relevant features if pure reconstruction misses small details that help predict the outcome.
+\end{itemize}
+
+\subsubsection{Multi-Output MLP Baseline (Real-Only):}
+To verify whether unsupervised synthetic pre-training actually helps, we compare the autoencoder against a standard supervised MLP trained exclusively on real patients. It takes flattened BrainIAC embeddings (\texttt{mean} or \texttt{concat}) 
+and passes them through standard hidden dense layers (with ReLU, Dropout, and L2 regularization), ending in the exact same two independent sigmoid heads (\texttt{OS\_1y} and \texttt{PFS\_1y}) trained with summed binary cross-entropy, ensuring a fair comparison with Phase~2 of the autoencoder.
+
+
 \subsection{HP Tuning and HP Configurations}
-Inside every outer fold, the 4-fold inner CV evaluates all candidate configurations and selects the winner by macro-averaged patient \texttt{roc\_auc}, tie-broken sequentially by \texttt{f1}, \texttt{accuracy}, and lower architectural complexity. Outer refits train for \texttt{median\_best\_epoch} across the 4 inner folds without touching outer validation labels. Table~\ref{tab:hp_spaces} details all tuned grids and fixed parameters.
+Inside each outer fold, the 4-fold inner CV evaluates every candidate configuration and selects the winner by average patient-level \texttt{ROC-AUC} across classes, 
+breaking ties sequentially by \texttt{F1}, \texttt{Accuracy}, and lower architectural complexity. 
+To avoid touching the outer validation fold during training, the outer-fold model is refit for \texttt{median\_best\_epoch} 
+epochs, the median of the best early-stopping epochs observed across the four inner folds. We intentionally keep the inner search grids compact (16--24 candidates) 
+because each inner validation fold contains only $\sim 10$ patients; overly large grids on small datasets risk overfitting hyperparameter selection to random fold noise. 
+Table~\ref{tab:hp_spaces} summarizes the tuned grids, external ablation axes, and fixed training settings.
 
 \begin{table}[H]
 \centering
@@ -246,16 +279,13 @@ Adam ($\text{lr}=10^{-3}$), ReLU, batch 16, max 200 ep., patience 20 \\
 \textbf{Two-Phase AE} (24 inner cand.) &
 \begin{tabular}[t]{@{}l@{}}Inner: $k \in \{16,32,64\}$; Head: $\{[], [32]\}$;\\Dropout: $\{0.3, 0.5\}$; L2: $\{10^{-3}, 10^{-2}\}$\\External ablations: Attn $\{\text{OFF},\text{ON}\}$, $d_{\text{model}} \in \{64,128\}$,\\Synth ratio $\{0.5, 1.0, 1.5, 2.0, \text{all}\}$, Freeze $\{\text{True}, \text{False}\}$\end{tabular} &
 \begin{tabular}[t]{@{}l@{}}4 heads, FFN$\times 2$, AE drop $0.2$, AE L2 $10^{-4}$;\\Ph1: Adam $10^{-3}$, clip 1.0, bs 32, max 150 ep., pat. 15;\\Ph2: Adam $10^{-3}$ ($10^{-4}$ unfrozen), bs 16, max 200 ep., pat. 20\end{tabular} \\
-\midrule
-\textbf{LogReg Control} (20/target) &
-View: $\{\text{mean}, \text{concat}\}$; Reducer: $\{\text{none}, \text{PCA}_{10}\}$; $C \in \{10^{-4}..1\}$ &
-L2 penalty, \texttt{max\_iter=5000}, independent per-target fit \\
 \bottomrule
 \end{tabular}%
 }
-\caption{Hyperparameter search spaces and fixed optimization settings. Grid cardinalities (16--24 candidates) are intentionally calibrated to $N=50$ patients ($\sim 10$ patients per inner validation fold) to prevent severe inner-CV selection overfitting.}
+\caption{Hyperparameter search spaces, external ablations, and fixed optimization settings for the MLP baseline and Two-Phase Autoencoder.}
 \label{tab:hp_spaces}
 \end{table}
+
 
 % ============================================================================
 % 4. RESULTS  (Pages 4–9)
